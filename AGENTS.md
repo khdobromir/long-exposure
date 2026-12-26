@@ -1,0 +1,22 @@
+# Working on Long Exposure
+
+Long Exposure is an atmospheric first-person photography game. Stage 0 is only a window, timing loop and 3D rendering check. Read `README.md`, `docs/ARCHITECTURE.md`, `docs/VISION.md` and the relevant source before changing behavior. Consult the pinned upstream headers or official documentation when API behavior matters.
+
+- Use C++26 features verified on GCC and Clang, raylib, OpenGL 3.3 and GLSL 330. Keep code, comments and documentation in English. Use clear names, explicit ownership, RAII and small value types. Release GPU resources before the context closes.
+- Keep updates independent of drawing and testable without a display. Prefer direct raylib calls and simple composition over general-purpose engine layers. Preserve existing behavior; avoid unrelated edits, speculative systems and unrequested stage changes.
+- Target predictable 60 FPS at 1920×1080 on Ryzen 5 7430U / Vega 7. Avoid per-frame heap work, busy loops and unnecessary background rendering. Measure before optimizing. Keep Windows portability in mind.
+- Use target-scoped CMake options and Ninja out of source. Pin external source revisions and verify archive hashes in `CMakeLists.txt`. Do not edit fetched sources or require a global raylib install. Keep generated files under `build/`.
+
+Run `cmake --preset debug`, `cmake --build --preset debug`, `ctest --preset debug` and `./build/debug/long-exposure`. Substitute `release`, `relwithdebinfo` or `sanitized` as appropriate. For rendering changes, configure with `-DLE_GRAPHICS_TESTS=ON` and test with a display; see the README for Wayland caveats.
+
+Add regression coverage for meaningful logic. Verify changes with relevant builds, tests, warnings and `git status`; report anything not run or failing. Update the relevant documentation when controls, behavior, dependencies or architecture change.
+
+## Git workflow
+
+- Automatically commit and push completed, validated work to the current working branch unless explicitly instructed otherwise.
+- Follow [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/). Write messages in English with a concise, imperative subject and a meaningful scope where appropriate. After a blank line, always include a descriptive body explaining what changed and, where relevant, why.
+- Separate logically independent changes into atomic commits. Keep each commit coherent and buildable where practical, without excessive fragmentation.
+- Review the staged diff and file list before every commit. Never include unrelated user changes, generated artifacts, local configuration or credentials.
+- Do not add AI attribution or automated `Co-authored-by` trailers.
+- Never force-push, rewrite published history or bypass Git hooks without explicit authorization.
+- Report commit hashes, subjects and push results upon completion.
