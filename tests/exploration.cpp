@@ -50,29 +50,88 @@ void routes() {
 }
 
 void walking() {
-    Observer slow, fast, diagonal, precision, opposite;
-    const auto start = slow.view().position;
-    run(slow, {.forward = true}, 30, 30);
-    run(fast, {.forward = true}, 120, 120);
-    run(diagonal, {.forward = true, .right = true});
-    run(precision, {.right = true, .precise = true});
-    run(opposite, {.forward = true, .back = true, .left = true, .right = true});
-    const float distance = start.z - slow.view().position.z;
-    const auto offset = diagonal.view().position - start;
-    check(distance > 1.45f && distance < 1.6f && near(slow.view().position.z, fast.view().position.z),
-          "Walking must ease in and cover equal distances at 30 and 120 Hz");
-    check(offset.x > 0 && near(std::hypot(offset.x, offset.z), distance), "Diagonal speed boost");
-    check(precision.view().position.x > 0.4f && precision.view().position.x < 0.46f,
-          "Precision walking speed");
-    check(opposite.view().position == start, "Opposing keys did not cancel");
-    const auto before = precision.view().position.x;
-    run(precision, {}, 10);
-    check(precision.speed() == 0 && precision.view().position.x - before < 0.02f, "Slippery stop");
-    const auto paused = slow.view().position;
-    slow.update({.forward = true, .mouse = {100, 100}}, 1, false, {});
-    run(slow, {});
-    check(slow.view().position == paused && slow.view().yaw == 0,
-          "Focus loss must cancel input and momentum");
+    for (int hz : {30, 60, 120, 240}) {
+        Observer walk, fast, diagonal, precise;
+        run(walk, {.right = true}, hz, hz);
+        run(fast, {.right = true, .fast = true}, hz, hz);
+        run(diagonal, {.forward = true, .right = true}, hz, hz);
+        run(precise, {.right = true, .fast = true, .precise = true}, hz, hz);
+        // From rest the first 50 ms of walking cover 5 cm, the first 100 ms fast cover 20 cm.
+        check(near(walk.speed(), 2) && near(walk.view().position.x, 1.95f), "Walking ramp or pace");
+        check(near(fast.speed(), 4) && near(fast.view().position.x, 3.8f), "Fast ramp or pace");
+        const auto offset = diagonal.view().position - View{}.position;
+        check(offset.x > 0 && near(std::hypot(offset.x, offset.z), 1.95f), "Diagonal acceleration");
+        check(near(precise.view().position.x, 0.45f), "Precision must start at full speed");
+
+        auto slower = fast, reverse = fast, fine = fast;
+        run(slower, {.right = true}, hz / 10, hz);
+        check(near(slower.view().position.x, 4.02f) && near(slower.speed(), 2), "Fast to walk braking");
+        run(reverse, {.left = true, .fast = true}, hz / 5, hz);
+        // 8 cm forward while braking, then 20 cm accelerating and 24 cm cruising back.
+        check(near(reverse.view().position.x, 3.44f) && near(reverse.speed(), 4), "Fast reversal");
+        run(fine, {.left = true, .precise = true}, 1, hz);
+        check(near(fine.speed(), 0.45f) && fine.view().position.x < fast.view().position.x,
+              "Fast velocity carried into precision");
+        const auto last = precise.view().position;
+        run(precise, {.precise = true}, 1, hz);
+        check(precise.view().position == last && precise.speed() == 0, "Precision drift");
+        const auto fine_stop = fine.view().position;
+        run(fine, {}, 1, hz);
+        check(fine.view().position == fine_stop, "Releasing Ctrl and direction together drifted");
+
+        run(walk, {}, hz / 10, hz);
+        run(fast, {}, hz / 10, hz);
+        check(near(walk.view().position.x, 1.97f) && walk.speed() == 0, "Walking stop");
+        check(near(fast.view().position.x, 3.88f) && fast.speed() == 0, "Fast stop");
+    }
+
+    Observer a;
+    run(a, {.forward = true, .back = true, .left = true, .right = true});
+    check(a.view().position == View{}.position, "Opposing keys did not cancel");
+    a.update({.right = true}, 0.025f, true, {});
+    check(near(a.speed(), 0.5f), "Expected mean speed during initial acceleration");
+    run(a, {.right = true});
+    auto braking = a;
+    braking.update({.left = true, .right = true}, 0.01f, true, {});
+    check(near(braking.speed(), 1.5f), "Opposing keys should brake");
+    braking.update({}, 0.01f, true, {});
+    check(near(braking.speed(), 0.5f), "Second half of braking");
+    braking.update({}, 0.01f, true, {});
+    check(braking.speed() == 0, "Walking must stop in 20 ms");
+    const auto paused = a.view().position;
+    a.update({.forward = true, .mouse = {100, 100}}, 1, false, {});
+    run(a, {});
+    check(a.view().position == paused && a.view().yaw == 0, "Focus loss must cancel input and momentum");
+}
+
+void approach_wall() {
+    const std::array wall{BoundingBox{{0.79f, 0, 72}, {0.8f, 30, 76}}};
+    Observer a;
+    run(a, {.right = true, .fast = true}, 9, 60, wall);
+    auto reverse = a;
+    const std::array closer{BoundingBox{{0.75f, 0, 72}, {0.8f, 30, 76}}};
+    run(reverse, {.left = true, .fast = true}, 1, 10, closer);
+    check(near(reverse.view().position.x, 0.378f), "Reversal must leave the wall within a long frame");
+    run(a, {}, 6, 60, wall);
+    check(near(a.view().position.x, 0.48f) && a.speed() == 0, "Braking should finish before the wall");
+    run(a, {.right = true}, 2, 60, wall);
+    run(a, {}, 2, 60, wall);
+    check(near(a.view().position.x, 0.49f) && a.speed() == 0, "Stop at the wall");
+}
+
+void flight_pace() {
+    for (int hz : {30, 60, 120, 240}) {
+        Observer a;
+        run(a, {.toggle = true}, 1, hz);
+        run(a, {.right = true}, hz, hz);
+        check(near(a.view().position.x, 5.81053f) && near(a.speed(), 6), "Aerial acceleration or speed");
+        run(a, {.right = true, .fast = true}, hz, hz);
+        check(near(a.speed(), 16), "Fast flight");
+        run(a, {.right = true, .precise = true}, 1, hz);
+        check(a.speed() > 14, "Ground precision response leaked into flight");
+        run(a, {.right = true, .precise = true}, hz, hz);
+        check(near(a.speed(), 0.45f), "Precision flight");
+    }
 }
 
 void camera() {
@@ -153,6 +212,8 @@ void rooftops() {
 int main() {
     routes();
     walking();
+    approach_wall();
+    flight_pace();
     camera();
     collision();
     flight();

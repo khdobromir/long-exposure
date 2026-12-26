@@ -122,19 +122,43 @@ void Observer::update(Input input, float seconds, bool active, std::span<const B
                        : aerial_     ? (input.fast ? fly_fast : fly)
                                      : (input.fast ? fast : walk);
     const auto desired = Vector3Normalize(intent) * pace;
-    auto delta = travel(velocity_, desired, aerial_ ? 95.0f : 32.0f, dt);
-    if (lift_ > 0) {
-        const float next = std::max(0.0f, lift_ - dt / 0.4f);
-        const auto ease = [](float t) { return t * t * (3 - 2 * t); };
-        if (intent.y == 0) delta.y += 1.5f * (ease(lift_) - ease(next));
-        lift_ = intent.y == 0 ? next : 0;
-    }
     const auto previous = view_.position;
-    move(view_.position, delta, aerial_, obstacles);
+    const auto advance = [&](Vector3 delta) {
+        const auto start = view_.position;
+        move(view_.position, delta, aerial_, obstacles);
+        const auto actual = view_.position - start;
+        for (auto axis : {&Vector3::x, &Vector3::y, &Vector3::z}) {
+            if (std::abs(delta.*axis - actual.*axis) > 0.0001f) velocity_.*axis = 0;
+        }
+    };
+    if (aerial_) {
+        auto delta = travel(velocity_, desired, 95.0f, dt);
+        if (lift_ > 0) {
+            const float next = std::max(0.0f, lift_ - dt / 0.4f);
+            const auto ease = [](float t) { return t * t * (3 - 2 * t); };
+            if (intent.y == 0) delta.y += 1.5f * (ease(lift_) - ease(next));
+            lift_ = intent.y == 0 ? next : 0;
+        }
+        advance(delta);
+    } else if (input.precise) {
+        velocity_ = {}; // No momentum even if Ctrl and the direction are released together.
+        advance(desired * dt);
+    } else {
+        // Brake to the point of minimum speed along the velocity ramp (zero on reversal).
+        // Resolve contact before accelerating away, even if both happen in one frame.
+        const auto change = desired - velocity_;
+        const float squared = Vector3LengthSqr(change);
+        const float opposing = -Vector3DotProduct(velocity_, change);
+        float remaining = dt;
+        if (opposing > 0) {
+            const auto slowest = opposing >= squared ? desired : velocity_ + change * (opposing / squared);
+            const float duration = std::min(dt, Vector3Distance(velocity_, slowest) / braking);
+            advance(travel(velocity_, slowest, braking, duration));
+            remaining -= duration;
+        }
+        if (remaining > 0) advance(travel(velocity_, desired, acceleration, remaining));
+    }
     auto actual = view_.position - previous;
     if (!aerial_) actual.y = 0;
     speed_ = Vector3Length(actual) / dt;
-    for (auto axis : {&Vector3::x, &Vector3::y, &Vector3::z}) {
-        if (std::abs(delta.*axis - actual.*axis) > 0.0001f) velocity_.*axis = 0;
-    }
 }

@@ -54,7 +54,7 @@ Windows is a secondary, unverified target. Use the same Ninja presets in a C++26
 
 The resizable window requests 1280×720. The normal focused limit is 60 FPS. Losing focus releases capture, clears movement, pauses updates, ends benchmarking and lowers the limit to 10 FPS. Settings do not persist. Reference mode uses only the diagnostics, window and quit controls.
 
-One unit is one metre. +Y is up, +X east, −Z downhill (north). Walking uses a 1.65 m eye height, 1.6 m/s normally and 4 m/s fast. Flight uses 6 and 16 m/s. Precision is 0.45 m/s in either mode. Diagonal input is normalized and looking up never slows walking. See [architecture](docs/ARCHITECTURE.md) for collision and projection conventions.
+One unit is one metre. +Y is up, +X east, −Z downhill (north). Walking uses a 1.65 m eye height, 2 m/s normally and 4 m/s fast. Ground movement accelerates at 40 m/s² and brakes at 100 m/s². Hold Ctrl on foot to position the camera directly and stop as soon as you release the direction keys. Flight uses 6 and 16 m/s. Precision is 0.45 m/s in either mode. Diagonal input is normalized and looking up never slows walking. See [architecture](docs/ARCHITECTURE.md) for collision and projection conventions.
 
 ## Graphics checks and limitations
 

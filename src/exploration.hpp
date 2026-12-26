@@ -18,7 +18,8 @@ float height(float z);
 
 namespace tuning {
 constexpr float eye = 1.65f, radius = 0.3f, ceiling = 120;
-constexpr float walk = 1.6f, fast = 4, precision = 0.45f, fly = 6, fly_fast = 16;
+constexpr float walk = 2, fast = 4, precision = 0.45f, fly = 6, fly_fast = 16;
+constexpr float acceleration = 40, braking = 100; // ground, metres per second squared
 constexpr float sensitivity = 0.11f; // degrees per mouse unit
 constexpr float fov = 60, min_fov = 20, max_fov = 85;
 } // namespace tuning
