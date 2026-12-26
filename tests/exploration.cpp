@@ -166,6 +166,31 @@ void collision() {
     check(a.view().position.z > 73.9f, "Stuck in corner");
 }
 
+void slope_clearance() {
+    // At spawn the head is at 18.6167 m. Climbing 0.105 m reaches the canopy.
+    constexpr BoundingBox canopy{{-1, 18.64f, 73}, {1, 20, 75}};
+    constexpr BoundingBox wall{{-1, 0, 74.35f}, {1, 30, 75}};
+    Observer a, b, c;
+    run(a, {.back = true, .fast = true}, 1, 10, std::array{canopy, wall});
+    run(b, {.back = true, .fast = true}, 1, 10, std::array{wall, canopy});
+    check(near(a.view().position.z, 74.05f) && a.view().position == b.view().position,
+          "Slope contact depends on obstacle order");
+    run(c, {.back = true, .fast = true}, 1, 10, std::array{canopy});
+    check(near(c.view().position.z, 74.105f) && c.view().position.y + tuning::radius <= canopy.min.y,
+          "Uphill motion should stop at the underside of an overhang");
+    // The substep ends beyond the lip, but head contact happens before leaving it.
+    constexpr BoundingBox lip{{-1, 18.64f, 73}, {1, 20, 73.85f}};
+    Observer d;
+    run(d, {.back = true, .fast = true}, 1, 10, std::array{lip});
+    check(near(d.view().position.z, 74.105f), "Skipped the lip of an overhang");
+    constexpr BoundingBox ledge{{-1, 16, 73}, {1, 16.65f, 75}};
+    Observer downhill;
+    run(downhill, {.forward = true, .fast = true}, 1, 10, std::array{ledge});
+    check(near(downhill.view().position.z, 73.925f), "Downhill foot contact");
+    run(c, {.forward = true}, 1, 10, std::array{canopy});
+    check(c.view().position.z < 74, "Cannot back out from under an overhang");
+}
+
 void flight() {
     Observer a;
     run(a, {.right = true});
@@ -216,6 +241,7 @@ int main() {
     flight_pace();
     camera();
     collision();
+    slope_clearance();
     flight();
     rooftops();
     return failures != 0;

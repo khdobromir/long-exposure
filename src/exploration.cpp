@@ -27,6 +27,37 @@ Vector3 travel(Vector3& velocity, Vector3 target, float acceleration, float dt) 
     return (previous + velocity) * (0.5f * std::min(dt, ramp)) + velocity * std::max(dt - ramp, 0.0f);
 }
 
+float eye_height(float z, float y, bool flying) {
+    const float floor = district::height(z);
+    return flying ? std::clamp(y, floor + tuning::radius, floor + tuning::ceiling) : floor + tuning::eye;
+}
+
+// The grade is monotone. Check only the part of the step inside the expanded
+// footprint, including a possible head or foot contact before leaving it.
+void clip_slope(Vector3 p, Vector3& next, bool flying, Vector3 low, Vector3 high) {
+    if (std::max(p.z, next.z) <= low.z || std::min(p.z, next.z) >= high.z) return;
+    float entry = std::clamp(p.z, low.z, high.z);
+    float exit = std::clamp(next.z, low.z, high.z);
+    const auto overlaps = [&](float z) {
+        const float y = eye_height(z, p.y, flying);
+        return y > low.y && y < high.y;
+    };
+    if (!overlaps(entry)) {
+        if (!overlaps(exit)) return;
+        // Only a terrain-induced vertical contact needs refinement.
+        for (int i = 0; i < 20; ++i) {
+            const float middle = (entry + exit) * 0.5f;
+            if (middle == entry || middle == exit) break;
+            if (overlaps(middle))
+                exit = middle;
+            else
+                entry = middle;
+        }
+    }
+    next.z = entry;
+    next.y = eye_height(entry, p.y, flying);
+}
+
 void move(Vector3& p, Vector3 delta, bool flying, std::span<const BoundingBox> boxes) {
     using namespace tuning;
     constexpr float edge = district::limit - radius;
@@ -44,24 +75,20 @@ void move(Vector3& p, Vector3 delta, bool flying, std::span<const BoundingBox> b
             next.*axis += step.*axis;
             next.x = std::clamp(next.x, -edge, edge);
             next.z = std::clamp(next.z, -edge, edge);
-            const float floor = district::height(next.z);
-            next.y = flying ? std::clamp(next.y, floor + radius, floor + ceiling) : floor + eye;
+            next.y = eye_height(next.z, next.y, flying);
             for (const auto& box : boxes) {
+                if (next.x <= box.min.x - radius || next.x >= box.max.x + radius) continue;
                 const Vector3 low = box.min - Vector3{radius, radius, radius};
                 const Vector3 high = box.max + Vector3{radius, below, radius};
-                if (next.x <= low.x || next.x >= high.x || next.z <= low.z || next.z >= high.z ||
-                    next.y <= low.y || next.y >= high.y)
+                if (axis == &Vector3::z && next.y != p.y) {
+                    clip_slope(p, next, flying, low, high);
                     continue;
+                }
+                if (next.z <= low.z || next.z >= high.z || next.y <= low.y || next.y >= high.y) continue;
                 if (p.*axis <= low.*axis)
                     next.*axis = low.*axis;
                 else if (p.*axis >= high.*axis)
                     next.*axis = high.*axis;
-                else
-                    next = p; // Terrain change would push us through an overhang.
-                if (axis == &Vector3::z) {
-                    const float h = district::height(next.z);
-                    next.y = flying ? std::clamp(p.y, h + radius, h + ceiling) : h + eye;
-                }
             }
             p = next;
         }
