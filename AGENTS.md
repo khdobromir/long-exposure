@@ -1,6 +1,6 @@
 # Working on Long Exposure
 
-Long Exposure is an atmospheric first-person photography game. Stage 0 is only a window, timing loop and 3D rendering check. Read `README.md`, `docs/ARCHITECTURE.md`, `docs/VISION.md` and the relevant source before changing behavior. Consult the pinned upstream headers or official documentation when API behavior matters.
+Long Exposure is an atmospheric first-person photography game. Stage 1A defaults to the explorable district; keep `--reference` available for Stage 0 graphics checks. Read `README.md`, `docs/ARCHITECTURE.md`, `docs/VISION.md` and the relevant source before changing behavior. Consult the pinned upstream headers or official documentation when API behavior matters.
 
 - Use C++26 features verified on GCC and Clang, raylib, OpenGL 3.3 and GLSL 330. Keep code, comments and documentation in English. Use clear names, explicit ownership, RAII and small value types. Release GPU resources before the context closes.
 - Keep updates independent of drawing and testable without a display. Prefer direct raylib calls and simple composition over general-purpose engine layers. Preserve existing behavior; avoid unrelated edits, speculative systems and unrequested stage changes.
