@@ -1,0 +1,140 @@
+#include "exploration.hpp"
+
+#include <raymath.h>
+
+#include <algorithm>
+#include <cmath>
+
+float district::height(float z) {
+    for (std::size_t i = 1; i < profile.size(); ++i) {
+        const auto [start, low] = profile[i - 1];
+        const auto [end, high] = profile[i];
+        if (z <= end) return std::lerp(low, high, (z - start) / (end - start));
+    }
+    return profile.back().height;
+}
+
+namespace {
+Vector3 heading(float yaw) {
+    return {std::sin(yaw * DEG2RAD), 0, -std::cos(yaw * DEG2RAD)};
+}
+
+// Integrate a linear velocity ramp, including the fraction at constant speed.
+Vector3 travel(Vector3& velocity, Vector3 target, float acceleration, float dt) {
+    const float ramp = Vector3Distance(velocity, target) / acceleration;
+    const auto previous = velocity;
+    velocity = Vector3MoveTowards(previous, target, acceleration * dt);
+    return (previous + velocity) * (0.5f * std::min(dt, ramp)) + velocity * std::max(dt - ramp, 0.0f);
+}
+
+void move(Vector3& p, Vector3 delta, bool flying, std::span<const BoundingBox> boxes) {
+    using namespace tuning;
+    constexpr float edge = district::limit - radius;
+    // Expand each solid by the observer footprint. A substep shorter than the
+    // radius cannot cross even a zero-thickness wall between overlap tests.
+    const int steps = static_cast<int>(std::ceil(Vector3Length(delta) / radius));
+    if (!steps) return;
+    const Vector3 step = delta / static_cast<float>(steps);
+    const float below = flying ? radius : eye;
+    for (int i = 0; i < steps; ++i) {
+        // Resolve axes independently to retain the tangent along a wall.
+        for (auto axis : {&Vector3::x, &Vector3::z, &Vector3::y}) {
+            if (step.*axis == 0) continue;
+            Vector3 next = p;
+            next.*axis += step.*axis;
+            next.x = std::clamp(next.x, -edge, edge);
+            next.z = std::clamp(next.z, -edge, edge);
+            const float floor = district::height(next.z);
+            next.y = flying ? std::clamp(next.y, floor + radius, floor + ceiling) : floor + eye;
+            for (const auto& box : boxes) {
+                const Vector3 low = box.min - Vector3{radius, radius, radius};
+                const Vector3 high = box.max + Vector3{radius, below, radius};
+                if (next.x <= low.x || next.x >= high.x || next.z <= low.z || next.z >= high.z ||
+                    next.y <= low.y || next.y >= high.y)
+                    continue;
+                if (p.*axis <= low.*axis)
+                    next.*axis = low.*axis;
+                else if (p.*axis >= high.*axis)
+                    next.*axis = high.*axis;
+                else
+                    next = p; // Terrain change would push us through an overhang.
+                if (axis == &Vector3::z) {
+                    const float h = district::height(next.z);
+                    next.y = flying ? std::clamp(p.y, h + radius, h + ceiling) : h + eye;
+                }
+            }
+            p = next;
+        }
+    }
+}
+} // namespace
+
+Vector3 View::direction() const {
+    auto forward = heading(yaw) * std::cos(pitch * DEG2RAD);
+    forward.y = std::sin(pitch * DEG2RAD);
+    return forward;
+}
+
+void Observer::update(Input input, float seconds, bool active, std::span<const BoundingBox> obstacles) {
+    using namespace tuning;
+    const float dt = std::clamp(seconds, 0.0f, 0.1f);
+    speed_ = 0;
+    if (!active) {
+        velocity_ = {};
+        return;
+    }
+    if (input.reset) {
+        *this = Observer{};
+        return;
+    }
+    if (input.toggle && !returning_) {
+        velocity_ = {};
+        if (!aerial_) {
+            ground_ = view_;
+            aerial_ = true;
+            lift_ = 1;
+        } else {
+            // Never interpolate a path through buildings. Relocate only when fully covered.
+            returning_ = true;
+        }
+    }
+    if (returning_) {
+        fade_ = std::clamp(fade_ + (aerial_ ? dt : -dt) / 0.14f, 0.0f, 1.0f);
+        if (fade_ == 0) returning_ = false;
+        if (fade_ == 1) {
+            view_ = ground_;
+            aerial_ = false;
+            lift_ = 0;
+        }
+        return;
+    }
+    view_.yaw = std::remainder(view_.yaw + input.mouse.x * sensitivity, 360.0f);
+    view_.pitch = std::clamp(view_.pitch - input.mouse.y * sensitivity, -89.0f, 89.0f);
+    view_.fov = input.reset_fov ? fov : std::clamp(view_.fov - input.wheel, min_fov, max_fov);
+    if (dt == 0) return;
+
+    const auto forward = heading(view_.yaw);
+    const Vector3 right{-forward.z, 0, forward.x};
+    auto intent = forward * static_cast<float>(input.forward - input.back) +
+                  right * static_cast<float>(input.right - input.left);
+    if (aerial_) intent.y = static_cast<float>(input.up - input.down);
+    const float pace = input.precise ? precision
+                       : aerial_     ? (input.fast ? fly_fast : fly)
+                                     : (input.fast ? fast : walk);
+    const auto desired = Vector3Normalize(intent) * pace;
+    auto delta = travel(velocity_, desired, aerial_ ? 95.0f : 32.0f, dt);
+    if (lift_ > 0) {
+        const float next = std::max(0.0f, lift_ - dt / 0.4f);
+        const auto ease = [](float t) { return t * t * (3 - 2 * t); };
+        if (intent.y == 0) delta.y += 1.5f * (ease(lift_) - ease(next));
+        lift_ = intent.y == 0 ? next : 0;
+    }
+    const auto previous = view_.position;
+    move(view_.position, delta, aerial_, obstacles);
+    auto actual = view_.position - previous;
+    if (!aerial_) actual.y = 0;
+    speed_ = Vector3Length(actual) / dt;
+    for (auto axis : {&Vector3::x, &Vector3::y, &Vector3::z}) {
+        if (std::abs(delta.*axis - actual.*axis) > 0.0001f) velocity_.*axis = 0;
+    }
+}
