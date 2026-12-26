@@ -11,14 +11,16 @@ bool check_city() {
     Image frame = LoadImageFromScreen();
     EndDrawing();
     if (!IsImageValid(frame)) return false;
-    // A street framed by two different frontages, not an empty clear or a flat fallback.
-    const auto road = GetImageColor(frame, 160, 160);
-    const auto left = GetImageColor(frame, 30, 90);
-    const auto right = GetImageColor(frame, 290, 90);
+    // Sample the same sight lines on scaled framebuffers.
+    const auto road = GetImageColor(frame, frame.width / 2, frame.height * 8 / 9);
+    const auto left = GetImageColor(frame, frame.width * 3 / 32, frame.height / 2);
+    const auto right = GetImageColor(frame, frame.width * 29 / 32, frame.height / 2);
     UnloadImage(frame);
     std::printf("District: %d triangles, road/left/right red: %d %d %d\n", city.triangles(), road.r, left.r,
                 right.r);
-    return road.r > 20 && road.r < 150 && !ColorIsEqual(left, road) && !ColorIsEqual(right, road);
+    // The sunlit left frontage is brighter than the right. Both are darker than the sky (204).
+    return road.r > 20 && road.r < 150 && right.r > 50 && left.r < 190 && left.r > right.r + 15 &&
+           !ColorIsEqual(left, road) && !ColorIsEqual(right, road);
 }
 
 bool check_scene() {
