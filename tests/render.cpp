@@ -3,6 +3,24 @@
 #include <cstdio>
 
 namespace {
+bool check_city() {
+    const CityScene city(district::build());
+    if (!city.valid()) return false;
+    BeginDrawing();
+    city.draw({});
+    Image frame = LoadImageFromScreen();
+    EndDrawing();
+    if (!IsImageValid(frame)) return false;
+    // A street framed by two different frontages, not an empty clear or a flat fallback.
+    const auto road = GetImageColor(frame, 160, 160);
+    const auto left = GetImageColor(frame, 30, 90);
+    const auto right = GetImageColor(frame, 290, 90);
+    UnloadImage(frame);
+    std::printf("District: %d triangles, road/left/right red: %d %d %d\n", city.triangles(), road.r, left.r,
+                right.r);
+    return road.r > 20 && road.r < 150 && !ColorIsEqual(left, road) && !ColorIsEqual(right, road);
+}
+
 bool check_scene() {
     const ReferenceScene scene;
     if (!scene.valid()) return false;
@@ -26,7 +44,7 @@ int main() {
     SetConfigFlags(FLAG_WINDOW_HIDDEN);
     InitWindow(320, 180, "Long Exposure render test");
     if (!IsWindowReady()) return 1;
-    const bool success = check_scene();
+    const bool success = check_scene() && check_city();
     CloseWindow();
     return success ? 0 : 1;
 }

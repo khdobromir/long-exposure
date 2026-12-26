@@ -53,11 +53,11 @@ function(le_executable target)
     endif()
 endfunction()
 
-le_executable(long-exposure src/main.cpp src/scene.cpp)
+le_executable(long-exposure src/main.cpp src/scene.cpp src/exploration.cpp src/district.cpp)
 target_link_libraries(long-exposure PRIVATE raylib)
 
-# Ninja reruns configuration when either shader changes, even without relinking.
-foreach(shader IN ITEMS reference.vert reference.frag)
+# Ninja reruns configuration when a shader changes, even without relinking.
+foreach(shader IN ITEMS reference.vert reference.frag district.frag)
     configure_file(assets/shaders/${shader} assets/shaders/${shader} COPYONLY)
 endforeach()
 
@@ -65,11 +65,11 @@ include(CTest)
 if(BUILD_TESTING)
     le_executable(update-test tests/update.cpp)
     add_test(NAME update COMMAND update-test)
-    le_executable(exploration-test tests/exploration.cpp src/exploration.cpp)
+    le_executable(exploration-test tests/exploration.cpp src/exploration.cpp src/district.cpp)
     target_link_libraries(exploration-test PRIVATE raylib)
     add_test(NAME exploration COMMAND exploration-test)
     if(LE_GRAPHICS_TESTS)
-        le_executable(render-test tests/render.cpp src/scene.cpp)
+        le_executable(render-test tests/render.cpp src/scene.cpp src/exploration.cpp src/district.cpp)
         target_link_libraries(render-test PRIVATE raylib)
         add_test(NAME render COMMAND render-test WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/tests")
         set_tests_properties(render PROPERTIES TIMEOUT 20)

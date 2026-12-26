@@ -1,4 +1,4 @@
-#include "exploration.hpp"
+#include "district.hpp"
 
 #include <raymath.h>
 
@@ -22,6 +22,31 @@ void run(Observer& observer, Input input, int frames = 60, int hz = 60,
          std::span<const BoundingBox> obstacles = {}) {
     for (int i = 0; i < frames; ++i)
         observer.update(input, 1.0f / static_cast<float>(hz), true, obstacles);
+}
+
+void routes() {
+    const auto city = district::build();
+    Observer a;
+    // Descend to the tram reservation, then climb back along the rear alley.
+    for (int i = 0; i < 290; ++i) {
+        run(a, {.forward = true, .fast = true}, 1, 10, city.solids);
+        const auto p = a.view().position;
+        check(near(p.y, district::height(p.z) + 1.65f), "Eye left the terrain");
+    }
+    check(a.view().position.z < -41 && near(a.view().position.y, 1.65f), "Blocked route to tram street");
+    run(a, {}, 2, 10, city.solids);
+    run(a, {.right = true, .fast = true}, 37, 10, city.solids);
+    run(a, {}, 2, 10, city.solids);
+    run(a, {.back = true, .fast = true}, 313, 10, city.solids);
+    check(a.view().position.z > 82 && near(a.view().position.y, 19.65f), "Rear lane does not reach crest");
+    run(a, {}, 2, 10, city.solids);
+    run(a, {.left = true, .fast = true}, 37, 10, city.solids);
+    run(a, {}, 2, 10, city.solids);
+    check(std::abs(a.view().position.x) < 0.1f, "Blocked cross street at crest");
+    Observer b;
+    run(b, {.left = true, .fast = true}, 30, 10, city.solids);
+    check(b.view().position.x > -5 && b.view().position.x < -2,
+          "Spawn frontage is missing collision or too close");
 }
 
 void walking() {
@@ -126,6 +151,7 @@ void rooftops() {
 } // namespace
 
 int main() {
+    routes();
     walking();
     camera();
     collision();
