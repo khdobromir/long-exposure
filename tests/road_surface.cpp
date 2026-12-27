@@ -37,6 +37,20 @@ void contact(const Graph& graph, const Surface& surface) {
     }
 }
 
+void returning_bend() {
+    const terrain::Grid grid{40, 40, 1};
+    const terrain::Field flat(grid, std::vector<float>(grid.count()));
+    const Point a{{-6, -12}, -0.6f}, b{{6, -12}, 0.6f};
+    Graph graph;
+    graph.add(a);
+    graph.add(b);
+    graph.connect({0, 1, Class::residential, designs[2],
+                   {a, {{-6, 12}, -0.6f}, {{6, 12}, 0.6f}, b}});
+    const auto surface = integrate(flat, graph);
+    check(std::abs(surface.field.sample(0, 0).height) < 0.0001f,
+          "Equal-distance shoulders of a returning road must blend symmetrically");
+}
+
 void walking(const Network& network, const terrain::Field& field) {
     const auto& graph = network.graph;
     const auto& node = graph.nodes[network.anchors[overlook].node];
@@ -143,6 +157,7 @@ void partition(const Surface& surface) {
 } // namespace
 
 int main() {
+    returning_bend();
     const auto original = terrain::generate(42), untouched = original;
     const auto n = roads::generate(original);
     const auto a = integrate(original, n.graph), b = integrate(original, n.graph);

@@ -10,6 +10,7 @@ namespace roads {
 namespace {
 struct Projection {
     float distance2{blocked}, height{}, station{}, lateral{}, grade{};
+    Id last{};
 };
 
 struct Blend {
@@ -21,10 +22,10 @@ float smooth(float x) {
     return x * x * (3 - 2 * x);
 }
 
-// Rasterize only the expanded bounds of individual chords. Each street gets
-// a single vote per terrain sample, regardless of curvature or sample density.
+// One vote per continuous visit. A hairpin can bring the same street
+// back to a sample at a different elevation.
 void project(const Edge& edge, terrain::Grid grid, float reach, std::span<Projection> map,
-             std::vector<Id>& touched) {
+             std::vector<Id>& touched, auto apply) {
     float station = 0;
     for (Id k = 1; k < edge.line.size(); ++k) {
         const auto a = edge.line[k - 1], b = edge.line[k];
@@ -48,13 +49,20 @@ void project(const Edge& edge, terrain::Grid grid, float reach, std::span<Projec
                 if (dist >= reach * reach) continue;
                 const auto index = static_cast<Id>(j * (grid.nx + 1) + i);
                 auto& hit = map[index];
+                if (!hit.last)
+                    touched.push_back(index);
+                else if (hit.last + 1 != k)
+                    apply(index, std::exchange(hit, Projection{}));
+                hit.last = k;
                 if (dist >= hit.distance2) continue;
-                if (hit.distance2 == blocked) touched.push_back(index);
                 hit = {dist, std::lerp(a.height, b.height, along / run), station + along,
-                       unit.x * offset.y - unit.y * offset.x, std::abs(b.height - a.height) / run};
+                       unit.x * offset.y - unit.y * offset.x, std::abs(b.height - a.height) / run, k};
             }
         station += run;
     }
+    for (Id index : touched)
+        apply(index, std::exchange(map[index], Projection{}));
+    touched.clear();
 }
 // A bend's inner edge climbs faster than its centre. Triangulation
 // can transfer that slope onto the centreline. Project each crossed
@@ -144,9 +152,7 @@ Surface integrate(const terrain::Field& original, const Graph& graph, const terr
         const float half = edge.design.width / 2;
         const float reach = half + settings.shoulder;
         const Id kind = static_cast<Id>(edge.kind);
-        project(edge, grid, reach, samples, touched);
-        for (Id index : touched) {
-            const auto hit = std::exchange(samples[index], Projection{});
+        project(edge, grid, reach, samples, touched, [&](Id index, Projection hit) {
             const float distance = std::sqrt(hit.distance2);
             const float inset = half - distance;
             auto& blend = blends[index];
@@ -169,8 +175,7 @@ Surface integrate(const terrain::Field& original, const Graph& graph, const terr
             blend.sum += weight * hit.height;
             blend.weight += weight;
             blend.influence = std::max(blend.influence, influence);
-        }
-        touched.clear();
+        });
     }
     std::vector<float> heights(size);
     for (int j = 0; j <= grid.nz; ++j) {
