@@ -4,7 +4,6 @@
 
 #include <numeric>
 #include <set>
-#include <string>
 
 namespace {
 using namespace parcels;
@@ -25,14 +24,15 @@ struct Distribution {
 constexpr std::array measures{"area_m2",   "frontage_m",    "depth_m",      "footprint_m2",
                               "setback_m", "level_delta_m", "wall_height_m"};
 void header() {
-    std::cout << "seed,regions,enclosed,open,unallocated_regions,tiny_regions,proposals,accepted,rejected,"
-                 "space,occupied,access,relief,gap,bend,shop,mixed,house,hillside,west,east,lower,tram,lane,"
-                 "passage,landing,"
-                 "west_m2,east_m2,lower_m2,west_foot_m2,east_foot_m2,lower_foot_m2,"
-                 "pedestrian_only,vehicle,corners,area_m2,envelope_m2,footprint_m2,private_unbuilt_m2,"
-                 "circulation_m2,buffer_m2,reserve_m2,steep_m2,open_m2,residual_m2,"
-                 "footprint_fraction,frontage_fraction,platforms,cut_m3,fill_m3,max_change_m,wall_m,level,"
-                 "ramp,access_stairs,access_steps";
+    std::cout
+        << "seed,regions,enclosed,open,unallocated_regions,tiny_regions,proposals,accepted,rejected,"
+           "space,occupied,access,relief,gap,bend,shop,mixed,house,hillside,west,east,lower,tram,lane,"
+           "passage,landing,"
+           "west_m2,east_m2,lower_m2,west_foot_m2,east_foot_m2,lower_foot_m2,"
+           "pedestrian_only,vehicle,corners,gardens,area_m2,envelope_m2,footprint_m2,private_unbuilt_m2,"
+           "circulation_m2,buffer_m2,reserve_m2,steep_m2,open_m2,residual_m2,"
+           "footprint_fraction,frontage_fraction,platforms,cut_m3,fill_m3,max_change_m,wall_m,level,"
+           "ramp,access_stairs,access_steps";
     for (auto label : measures)
         for (auto stat : {"min", "mean", "median", "p95", "max"})
             std::cout << ',' << label << '_' << stat;
@@ -97,11 +97,23 @@ struct Audit {
                 u.y > s.rear(u.x) - .7f || std::abs(field.ground(p.x, p.y) - s.level) > .0001f)
                 ++footprints;
         }
+        if (s.garden &&
+            (!(area(*s.garden) > 3) || intersects(*s.garden, q) || plan.map.region(*s.garden) != s.region))
+            ++boundaries;
         const auto bounds = Bounds(q);
         for (const auto& other : plan.sites) {
             if (&other == &s) break;
             if (Vector2DistanceSqr(s.origin, other.origin) > 3600) continue;
             overlap += intersects(q, other.shape());
+            if (s.garden) {
+                overlap += intersects(*s.garden, other.shape()) ||
+                           (other.garden && intersects(*s.garden, *other.garden));
+                access += intersects(*s.garden, other.approach());
+            }
+            if (other.garden) {
+                overlap += intersects(*other.garden, q);
+                access += intersects(*other.garden, s.approach());
+            }
             foot_overlap += intersects(s.footprint, other.footprint);
             if (intersects(q, other.approach()) || intersects(s.approach(), other.shape())) ++access;
         }
@@ -240,12 +252,13 @@ bool report(terrain::Seed seed) {
                     std::abs(field.ground(q.x, q.y) - s.height(t)) > .0001f)
                     ++audit.stairs;
             }
-    std::array<int, 6> rejected{}, land{};
+    std::array<int, 6> rejected{};
+    std::array<int, 7> land{};
     std::array<int, 4> use{};
     std::array<int, 3> count{};
     std::array<double, 3> land_area{}, foundation{};
-    int open = 0, empty = 0, tiny = 0, tram = 0, lane = 0, passage = 0, landing = 0, car = 0, corners = 0,
-        stairs = 0, level = 0, steps = 0;
+    int gardens = 0, open = 0, empty = 0, tiny = 0, tram = 0, lane = 0, passage = 0, landing = 0, car = 0,
+        corners = 0, stairs = 0, level = 0, steps = 0;
     double parcels = 0, envelopes = 0, foot = 0, frontage = 0, cut = 0, fill = 0, wall = 0;
     float peak = 0;
     std::array<Distribution, measures.size()> distributions;
@@ -264,7 +277,9 @@ bool report(terrain::Seed seed) {
         ++use[static_cast<Id>(s.use)];
         const Id index = s.origin.y < -125 ? 2 : s.origin.x < 0 ? 0 : 1;
         ++count[index];
-        land_area[index] += area(s.shape());
+        gardens += s.garden.has_value();
+        const double site_area = area(s.shape()) + (s.garden ? area(*s.garden) : 0.);
+        land_area[index] += site_area;
         foundation[index] += area(s.footprint);
         tram += kind == Class::tram;
         lane += kind == Class::lane;
@@ -272,7 +287,7 @@ bool report(terrain::Seed seed) {
         landing += s.landing;
         car += s.vehicle;
         corners += s.secondary != roads::missing;
-        parcels += area(s.shape());
+        parcels += site_area;
         envelopes += area(s.envelope);
         foot += area(s.footprint);
         frontage += s.width;
@@ -283,7 +298,7 @@ bool report(terrain::Seed seed) {
         steps += s.gate.steps;
         const float change = std::abs(s.level - s.gate.height);
         level += change < .01f;
-        distributions[0].data.push_back(area(s.shape()));
+        distributions[0].data.push_back(site_area);
         distributions[1].data.push_back(s.width);
         distributions[2].data.push_back(s.depth);
         distributions[3].data.push_back(area(s.footprint));
@@ -295,9 +310,7 @@ bool report(terrain::Seed seed) {
             wall += Vector2Distance(w.a, w.b);
             distributions[6].data.push_back(w.exposure());
         }
-    double preserved = 0;
-    for (auto r : p.map.regions)
-        if (!r.sites && r.cells >= 35) preserved += r.cells;
+
     const auto n = static_cast<int>(p.sites.size());
     const auto regions = static_cast<int>(p.map.regions.size());
     Id bytes = sizeof(Plan) + p.map.cells.capacity() * sizeof(parcels::Cell) +
@@ -322,9 +335,9 @@ bool report(terrain::Seed seed) {
         write(a);
     for (auto a : foundation)
         write(a);
-    write(n - car, car, corners, parcels, envelopes, foot, parcels - foot, land[1], land[2],
-          land[3] + land[4], land[5], preserved, land[0] - preserved - parcels, foot / 160000,
-          frontage / (2 * g.length()), n, cut, fill, peak, wall, level, n - level - stairs, stairs, steps);
+    write(n - car, car, corners, gardens, parcels, envelopes, foot, parcels - foot, land[1], land[2],
+          land[3] + land[4], land[5], land[6], land[0] - parcels, foot / 160000, frontage / (2 * g.length()),
+          n, cut, fill, peak, wall, level, n - level - stairs, stairs, steps);
     for (auto& dist : distributions)
         dist.write();
     write(audit.boundaries, audit.footprints, audit.overlap, audit.foot_overlap, audit.encroachment,

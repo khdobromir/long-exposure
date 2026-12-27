@@ -119,6 +119,7 @@ vec3 land(vec3 color) {
     if (info.x == 1.0) return color;
     if (info.x == 2.0) return vec3(0.20,0.27,0.37);
     if (info.x == 3.0 || info.x == 4.0) return vec3(0.16,0.72,0.55);
+    if (info.x == 6.0) return vec3(0.25,0.52,0.39);
     if (info.x == 5.0) return vec3(0.52,0.35,0.33);
     if (parcelMode == 7) return vec3(0.35,0.45,0.41);
     return 0.59 + 0.25 * cos(info.y * 2.4 + vec3(0,2,4));

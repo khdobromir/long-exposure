@@ -349,8 +349,16 @@ void draw_sites(const parcels::Plan& plan, const terrain::Field& field, ParcelMo
         const auto up = [&](Vector2 p) { return Vector3{p.x, s.level + .065f, p.y}; };
         if (mode == ParcelMode::sites) {
             auto q = s.shape();
+            if (s.garden) {
+                const auto& g = *s.garden;
+                const auto mark = [&](Vector2 p) { return Vector3{p.x, field.ground(p.x, p.y) + .08f, p.y}; };
+                for (roads::Id i = 1; i < 4; i++)
+                    DrawLine3D(mark(g[i]), mark(g[(i + 1) % 4]), WHITE);
+                DrawLine3D(mark(q[2]), mark(g[1]), WHITE);
+                DrawLine3D(mark(q[3]), mark(g[0]), WHITE);
+            }
             for (roads::Id i = 0; i < 4; i++)
-                DrawLine3D(up(q[i]), up(q[(i + 1) % 4]), WHITE);
+                if (i != 2 || !s.garden) DrawLine3D(up(q[i]), up(q[(i + 1) % 4]), WHITE);
         } else {
             auto f = s.footprint;
             DrawTriangle3D(up(f[0]), up(f[2]), up(f[1]), {43, 52, 80, 255});

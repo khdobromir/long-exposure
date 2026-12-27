@@ -78,12 +78,12 @@ int Map::region(const Quad& shape) const {
         for (int x = static_cast<int>(b.low.x + grid.half_x());
              x < grid.nx && center(x, 0).x < b.high.x + 0.5f; ++x) {
             const auto& cell = at(x, z);
-            if (result && cell.region == result) continue;
+            if (result && cell.region == result && cell.kind == Land::free) continue;
             const auto p = center(x, z);
             const Quad square{p - Vector2{.5f, .5f}, p + Vector2{.5f, -.5f}, p + Vector2{.5f, .5f},
                               p + Vector2{-.5f, .5f}};
             if (!overlaps(shape, square)) continue;
-            if (!cell.region || result) return 0;
+            if (!cell.region || result || cell.kind != Land::free) return 0;
             result = cell.region;
         }
     return result;
@@ -163,6 +163,21 @@ Map extract(const terrain::Field& field, const roads::Graph& graph) {
         }
     }
     map.label();
+    // Keep block topology intact across open backland. Two sweeps measure
+    // Manhattan distance to the buffered street network in metres.
+    std::vector<int> depth(map.cells.size(), 1000);
+    for (Id i = 0; i < depth.size(); i++) {
+        if (map.cells[i].edge != roads::missing) depth[i] = 0;
+        if (i >= static_cast<Id>(grid.nx))
+            depth[i] = std::min(depth[i], depth[i - static_cast<Id>(grid.nx)] + 1);
+        if (i % static_cast<Id>(grid.nx)) depth[i] = std::min(depth[i], depth[i - 1] + 1);
+    }
+    for (Id i = depth.size(); i-- > 0;) {
+        if (i + static_cast<Id>(grid.nx) < depth.size())
+            depth[i] = std::min(depth[i], depth[i + static_cast<Id>(grid.nx)] + 1);
+        if ((i + 1) % static_cast<Id>(grid.nx)) depth[i] = std::min(depth[i], depth[i + 1] + 1);
+        if (depth[i] > 32 && map.cells[i].kind == Land::free) map.cells[i].kind = Land::remote;
+    }
     return map;
 }
 } // namespace parcels

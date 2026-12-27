@@ -36,7 +36,8 @@ bool occupied(const Plan& plan, const Quad& shape) {
         if (conflict) return;
         for (auto id : plan.bins[bin]) {
             const auto& other = plan.sites[id];
-            if (overlaps(shape, other.shape()) || overlaps(shape, other.approach())) {
+            if (overlaps(shape, other.shape()) || overlaps(shape, other.approach()) ||
+                (other.garden && overlaps(shape, *other.garden))) {
                 conflict = true;
                 break;
             }
@@ -70,9 +71,9 @@ struct Builder {
     void propose(Site s, float desired) {
         Reason why = Reason::space;
         const float initial = s.width;
-        for (int shrink = 0; shrink < 2; ++shrink) {
-            if (shrink) s.width = initial * 0.78f;
-            if (s.width < 5.1f) break;
+        for (float width : {initial, initial * .78f, 5.1f}) {
+            s.width = width;
+            if (s.width < 5.1f) continue;
             const float min_depth = s.use == Use::hillside ? 7.f : 8.f;
             const float tilt = (variation(seed + 15, s.origin) - 0.5f) * std::min(s.width * 0.45f, 3.8f);
             for (float depth = desired;; depth = std::max(min_depth, depth - 2)) {
@@ -89,8 +90,7 @@ struct Builder {
                     auto failure = fit(s, field, plan, seed);
                     if (!failure && !occupied(plan, s.approach())) {
                         s.secondary = corner(plan.map, s);
-                        // Index the whole approach too. The padding covers a grid triangle and observer
-                        // radius.
+                        // Include approaches and pad for a triangle diagonal and walking contact.
                         Bounds b(shape);
                         Bounds a(s.approach());
                         const auto low = Vector2Min(a.low, b.low) - Vector2{1.6f, 1.6f};
@@ -228,6 +228,25 @@ Plan develop(const terrain::Field& field, const streets::District& district, ter
             const auto& e = district.graph.edges[i];
             if (e.kind != kind) continue;
             builder.subdivide(e, i, kind == Class::stair ? &district.stairs.at(stair++) : nullptr);
+        }
+    }
+    // Give small residual wedges to the adjoining plot without cutting the slope.
+    for (Id i = 0; i < plan.sites.size(); ++i) {
+        auto& s = plan.sites[i];
+        if (s.use == Use::shop || variation(seed + 12, s.origin) > .54f) continue;
+        const auto q = s.shape();
+        const auto mid = Vector2Lerp(q[2], q[3], .5f);
+        const auto extension = s.inward * (1.6f + 1.6f * variation(seed + 54, s.origin));
+        for (auto pair : {std::pair{q[3], mid}, std::pair{mid, q[2]}}) {
+            const auto [a, b] = pair;
+            const Quad garden{a, b, b + extension, a + extension};
+            if (plan.map.region(garden) != s.region || occupied(plan, garden)) continue;
+            s.garden = garden;
+            visit(plan, garden, [&](Id bin) {
+                auto& ids = plan.bins[bin];
+                if (std::ranges::find(ids, i) == ids.end()) ids.push_back(i);
+            });
+            break;
         }
     }
     auto before = Clock::now();

@@ -27,6 +27,7 @@ struct Site {
     float level{}, cut{}, fill{}, peak{};
     bool vehicle{}, landing{};
     Quad footprint{}, envelope{};
+    std::optional<Quad> garden; // An ungraded rear extension sharing part of the back edge.
     Id first_wall{}, wall_count{};
 
     Vector2 at(float x, float z) const { return origin + tangent * x + inward * z; }

@@ -16,7 +16,7 @@ struct Bounds {
 bool overlaps(const Quad& a, const Quad& b);
 bool valid(const Quad& polygon);
 
-enum class Land : unsigned char { free, circulation, buffer, reserve, view, steep };
+enum class Land : unsigned char { free, circulation, buffer, reserve, view, steep, remote };
 struct Cell {
     Land kind{};
     int region{};

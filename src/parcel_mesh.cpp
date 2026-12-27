@@ -27,9 +27,9 @@ void trim(std::span<const Vertex> polygon, std::span<const Id> nearby, const Pla
     while (!nearby.empty()) {
         const auto& site = plan.sites[nearby.front()];
         nearby = nearby.subspan(1);
-        const auto v = site.local({polygon.front().point.x, polygon.front().point.z});
-        if (std::abs(v.x) > site.width / 2 + 1.1f || v.y < -1.1f ||
-            v.y > site.depth + std::abs(site.skew) + 1.1f)
+        const auto probe = site.local({polygon.front().point.x, polygon.front().point.z});
+        if (std::abs(probe.x) > site.width / 2 + 1.1f || probe.y < -1.1f ||
+            probe.y > site.depth + std::abs(site.skew) + 1.1f)
             continue;
         std::vector<Vertex> inside(polygon.begin(), polygon.end()), outside, remain;
         for (int edge = 0; edge < 4; ++edge) {
