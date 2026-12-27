@@ -1,5 +1,6 @@
 #include "terrain.hpp"
 #include "exploration.hpp"
+#include "options.hpp"
 
 #include <raymath.h>
 
@@ -187,6 +188,16 @@ void geometry() {
 } // namespace
 
 int main() {
+    const char* explicit_seed[]{"--seed", "4294967295", "--terrain"};
+    const char* bad_seed[]{"--seed", "4294967296"};
+    const char* negative[]{"--seed", "-1"};
+    const char* mixed[]{"--graybox", "--reference"};
+    const char* unknown[]{"--seed", "42x"};
+    const auto selected = parse_options(explicit_seed);
+    check(parse_options({})->scene == Scene::terrain && selected && selected->seed == 4294967295u &&
+              !parse_options(bad_seed) && !parse_options(negative) && !parse_options(mixed) &&
+              !parse_options(unknown),
+          "Scene selection or unsigned seed parsing");
     queries();
     generation();
     geometry();

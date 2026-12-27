@@ -1,9 +1,11 @@
 #include "scene.hpp"
 #include "diagnostics.hpp"
+#include "options.hpp"
 
+#include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <optional>
-#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -37,34 +39,101 @@ Input sample_input() {
             .wheel = GetMouseWheelMove()};
 }
 
-void draw_stats(const Pacing& pacing, const FrameHistory& frames, const Observer& observer, int triangles) {
+constexpr const char* modes[]{"Shaded", "Elevation", "Slope", "Normals"};
+
+void draw_legend(const TerrainScene& scene, TerrainDisplay display) {
+    constexpr Color ink{235, 241, 245, 255};
+    int y = GetScreenHeight() - 52;
+    const auto item = [&](int x, Color swatch, const char* text) {
+        DrawRectangle(x, y + 11, 16, 16, swatch);
+        DrawText(text, x + 24, y + 10, 18, ink);
+    };
+    if (display.features) {
+        DrawRectangle(14, y, 450, 38, {23, 33, 45, 218});
+        item(26, {255, 175, 69, 255}, "Ridge");
+        item(144, {74, 229, 255, 255}, "Valley");
+        item(266, {255, 240, 174, 255}, "Protected");
+        y -= 42;
+    }
+    if (display.mode == TerrainMode::slope) {
+        DrawRectangle(14, y, 450, 38, {23, 33, 45, 218});
+        item(26, {51, 117, 140, 255}, "<5%");
+        item(116, {130, 194, 138, 255}, "5-15%");
+        item(226, {245, 194, 105, 255}, "15-30%");
+        item(350, {212, 87, 71, 255}, ">30%");
+    } else if (display.mode == TerrainMode::elevation) {
+        DrawRectangle(14, y, 450, 38, {23, 33, 45, 218});
+        item(26, {31, 71, 120, 255}, TextFormat("%.1f m", scene.field().minimum()));
+        item(174, {84, 184, 163, 255}, "Mid");
+        item(322, {255, 217, 143, 255}, TextFormat("%.1f m", scene.field().maximum()));
+    }
+}
+
+void draw_stats(const Pacing& pacing, const FrameHistory& frames, const Observer& observer, int triangles,
+                const TerrainScene* scene, TerrainDisplay display) {
     const auto& view = observer.view();
     constexpr Color ink{223, 233, 238, 255};
-    DrawRectangle(14, 14, 450, triangles ? 124 : 58, {23, 33, 45, 218});
+    DrawRectangle(14, 14, 540, scene ? 212 : triangles ? 124 : 58, {23, 33, 45, 218});
     DrawText(TextFormat("%d FPS   %.2f ms   avg %.2f   p95 %.2f", GetFPS(), GetFrameTime() * 1000,
                         frames.average(), frames.p95()),
              26, 23, 17, ink);
     const char* mode = pacing.benchmark ? "BENCHMARK / uncapped" : TextFormat("limit %d FPS", pacing.limit());
     DrawText(TextFormat("VSync %s    %s", pacing.vsync() ? "on" : "off", mode), 26, 45, 17,
              pacing.benchmark ? GOLD : ink);
-    if (!triangles) return;
+    if (!scene && !triangles) {
+        DrawText("Reference", 430, 45, 17, ink);
+        return;
+    }
     DrawText(TextFormat("%s    XYZ  %.2f   %.2f   %.2f m", observer.aerial() ? "Aerial" : "Ground",
                         view.position.x, view.position.y, view.position.z),
              26, 67, 17, ink);
     DrawText(TextFormat("Yaw %.1f    Pitch %.1f    vFOV %.1f", view.yaw, view.pitch, view.fov), 26, 89, 17,
              ink);
-    DrawText(TextFormat("%.2f m/s    %d triangles    1 city mesh", observer.speed(), triangles), 26, 111, 17,
+    if (!scene) {
+        DrawText(TextFormat("%.2f m/s    %d triangles    1 graybox mesh", observer.speed(), triangles), 26,
+                 111, 17, ink);
+        return;
+    }
+    const auto grid = scene->field().grid();
+    const auto ground = scene->field().sample(view.position.x, view.position.z);
+    const auto timing = scene->timings();
+    DrawText(TextFormat("Terrain   Seed %u   %s%s%s", static_cast<unsigned>(scene->seed()),
+                        modes[static_cast<int>(display.mode)], display.contours ? " + lines" : "",
+                        display.features ? " + controls" : ""),
+             26, 111, 17, ink);
+    DrawText(TextFormat("Ground %.2f m   AGL %.2f m   %.1f%% (%.1f deg)", ground.height,
+                        view.position.y - ground.height, ground.grade() * 100,
+                        std::atan(ground.grade()) * RAD2DEG),
+             26, 133, 17, ink);
+    DrawText(TextFormat("%.0f x %.0f m   %d x %d samples   %.2f m/s", grid.half_x() * 2, grid.half_z() * 2,
+                        grid.nx + 1, grid.nz + 1, observer.speed()),
+             26, 155, 17, ink);
+    DrawText(TextFormat("%d triangles   %d sections", scene->triangles(), scene->sections()), 26, 177, 17,
              ink);
+    DrawText(TextFormat("ms    Generate %.2f    Mesh %.2f    Upload %.2f", timing.generation,
+                        timing.construction, timing.upload),
+             26, 199, 17, ink);
 }
 } // namespace
 
 int main(int argc, char** argv) {
+    const auto options = parse_options({argv + 1, static_cast<std::size_t>(argc - 1)});
+    if (!options) {
+        std::fputs("Usage: long-exposure [[--terrain] [--seed UINT32] | --graybox | --reference]\n", stderr);
+        return EXIT_FAILURE;
+    }
     const Window window;
     if (!IsWindowReady()) return EXIT_FAILURE;
     std::optional<ReferenceScene> reference;
     std::optional<CityScene> city;
     std::vector<BoundingBox> solids;
-    if (argc > 1 && std::string_view(argv[1]) == "--reference") {
+    std::optional<TerrainScene> terrain_scene;
+    TerrainDisplay display;
+    Observer observer;
+    if (options->scene == Scene::terrain) {
+        if (!terrain_scene.emplace().rebuild(options->seed)) return EXIT_FAILURE;
+        observer = Observer(terrain_scene->field());
+    } else if (options->scene == Scene::reference) {
         if (!reference.emplace().valid()) return EXIT_FAILURE;
     } else {
         auto site = district::build();
@@ -73,11 +142,10 @@ int main(int argc, char** argv) {
     }
 
     SceneState state;
-    Observer observer;
     Pacing pacing;
     FrameHistory frames;
     bool show_stats = true;
-    bool capture = city.has_value();
+    bool capture = !reference;
     bool captured = false;
     int frame_limit = -1;
     while (!WindowShouldClose()) {
@@ -86,7 +154,7 @@ int main(int argc, char** argv) {
         const bool fullscreen = focused && IsKeyPressed(KEY_F11);
         if (fullscreen) ToggleFullscreen();
         if (focused && IsKeyPressed(KEY_F3)) show_stats = !show_stats;
-        if (focused && city && IsKeyPressed(KEY_F1)) capture = !capture;
+        if (focused && !reference && IsKeyPressed(KEY_F1)) capture = !capture;
         const bool changed = captured != (focused && capture);
         if (changed) {
             captured = focused && capture;
@@ -113,8 +181,22 @@ int main(int argc, char** argv) {
             frames.add(GetFrameTime() * 1000);
 
         const bool active = captured && !changed && !fullscreen;
-        if (city)
-            observer.update(active ? sample_input() : Input{}, GetFrameTime(), active, solids);
+        if (active && terrain_scene) {
+            if (IsKeyPressed(KEY_F2))
+                display.mode = static_cast<TerrainMode>((static_cast<int>(display.mode) + 1) % 4);
+            if (IsKeyPressed(KEY_F4)) display.contours = !display.contours;
+            if (IsKeyPressed(KEY_F7)) display.features = !display.features;
+            const bool next = IsKeyPressed(KEY_F5), previous = IsKeyPressed(KEY_F6);
+            if (next != previous) {
+                if (terrain_scene->rebuild(next ? terrain_scene->seed() + 1 : terrain_scene->seed() - 1))
+                    observer.resettle(terrain_scene->field());
+                else
+                    TraceLog(LOG_WARNING, "Terrain rebuild failed, keeping previous seed");
+            }
+        }
+        if (!reference)
+            observer.update(active ? sample_input() : Input{}, GetFrameTime(), active, solids,
+                            terrain_scene ? &terrain_scene->field() : nullptr);
         else
             state.update(GetFrameTime(), focused);
         if (minimized) {
@@ -123,15 +205,20 @@ int main(int argc, char** argv) {
             continue;
         }
         BeginDrawing();
-        if (city)
+        if (terrain_scene) {
+            terrain_scene->draw(observer.view(), display);
+            draw_legend(*terrain_scene, display);
+        } else if (city)
             city->draw(observer.view());
         else
             reference->draw(state);
         if (observer.fade() > 0)
             DrawRectangle(0, 0, GetScreenWidth(), GetScreenHeight(), Fade(BLACK, observer.fade()));
         if (show_stats || pacing.benchmark)
-            draw_stats(pacing, frames, observer, city ? city->triangles() : 0);
-        if (city && !capture) DrawText("F1  Resume exploration", 24, GetScreenHeight() - 40, 20, WHITE);
+            draw_stats(pacing, frames, observer, city ? city->triangles() : 0,
+                       terrain_scene ? &*terrain_scene : nullptr, display);
+        if (!reference && !capture)
+            DrawText("F1  Resume exploration", GetScreenWidth() - 260, GetScreenHeight() - 40, 20, WHITE);
         EndDrawing();
     }
 }
