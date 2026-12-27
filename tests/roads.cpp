@@ -91,6 +91,9 @@ int main() {
     const auto a = roads::generate(field);
     topology(a, field);
     repeatability(a, roads::generate(field));
+    // Two consecutive near-limit turns at the valley exit need accurate fillet sampling.
+    const auto tight = terrain::generate(61);
+    topology(roads::generate(tight), tight);
     Settings constrained;
     constrained.routing.budget = 1;
     const auto failed = roads::generate(field, terrain::coast, constrained);

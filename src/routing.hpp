@@ -20,7 +20,7 @@ constexpr std::array designs{
 
 struct Parameters {
     float spacing{4};
-    float grade{0.42f}, excess{3}, cross{2};
+    float grade{0.42f}, excess{5}, cross{2};
     float max_cross{0.65f}, max_cut{2.1f};
     float setback{2}, boundary{0.5f};
     int budget{76000};

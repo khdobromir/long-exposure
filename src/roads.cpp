@@ -382,8 +382,12 @@ Network generate(const terrain::Field& field, const terrain::Landscape& land, co
     std::vector<Port> forks;
     for (float offset : {0.f, 28.f, -24.f})
         forks.push_back(builder.junction(collector, {channel.center(foot), foot + offset}));
+    // Reserve room for the eastern approach. Otherwise a cheaper descent can
+    // double back through the valley and seal off the opposite hill.
+    builder.protected_areas.push_back({graph.nodes[mouth_node].site.xz, 0.3f * channel.width});
     const Id ascent =
         builder.branch("Ridge ascent", Class::residential, destination(overlook, 16, 0.98f), forks);
+    builder.protected_areas.pop_back();
     Id western = missing;
     if (ascent != missing) {
         anchors[overlook].node = graph.edges[ascent].from;

@@ -60,6 +60,9 @@ std::vector<Point> round_corners(std::span<const Vector2> raw, Design design, fl
             corners.push_back(raw[i]);
     corners.push_back(raw.back());
 
+    // Keep chord error small relative to the three-point curvature measurement
+    // when the final fallback must preserve a near-limit fillet.
+    const float chord = smoothing > 0 ? 0.25f : spacing / 8;
     std::vector<Vector2> arcs{corners.front()};
     for (Id i = 1; i + 1 < corners.size(); ++i) {
         const auto p = corners[i], in = p - corners[i - 1], out = corners[i + 1] - p;
@@ -71,16 +74,18 @@ std::vector<Point> round_corners(std::span<const Vector2> raw, Design design, fl
         const auto direction = Vector2Normalize(in);
         const auto normal = Vector2{-direction.y, direction.x} * std::copysign(r, angle);
         const auto center = p - direction * (r * tangent) + normal;
-        const int steps = static_cast<int>(std::ceil(std::abs(angle) * r / 0.25f));
+        const int steps = static_cast<int>(std::ceil(std::abs(angle) * r / chord));
         for (int j = 0; j <= steps; ++j)
             arcs.push_back(center -
                            Vector2Rotate(normal, angle * static_cast<float>(j) / static_cast<float>(steps)));
     }
     arcs.push_back(corners.back());
-    auto line = resample(arcs, spacing / 2);
-    smooth(line, static_cast<Id>(smoothing * 2 / spacing));
+    if (smoothing > 0) {
+        arcs = resample(arcs, spacing / 2);
+        smooth(arcs, static_cast<Id>(smoothing * 2 / spacing));
+    }
     std::vector<Point> result;
-    for (auto p : resample(line, spacing))
+    for (auto p : resample(arcs, spacing))
         result.push_back({p, 0});
     return result;
 }
