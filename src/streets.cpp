@@ -85,6 +85,15 @@ Vector2 tangent(const Graph& graph, Port p) {
                             line[p.sample ? p.sample - 1 : 0].xz);
 }
 bool departure(const Graph& graph, Port p, Vector2 direction, float cosine) {
+    if (auto node = endpoint(graph, p); node != missing) {
+        for (auto id : graph.nodes[node].incident) {
+            const auto& edge = graph.edges[id];
+            auto q = edge.line[edge.from == node ? 1 : edge.line.size() - 2].xz;
+            if (Vector2DotProduct(Vector2Normalize(q - graph.nodes[node].site.xz), direction) > cosine)
+                return false;
+        }
+        return true;
+    }
     const auto& line = graph.edges[p.edge].line;
     const auto origin = line[p.sample].xz;
     const auto ok = [&](Id i) {
@@ -209,11 +218,17 @@ struct Builder {
             if (!index.visit(p, 20, [&](Port q, float d) {
                     const auto& e = graph.edges[q.edge];
                     const float sum = (design.width + e.design.width) * 0.5f;
-                    const float gap = foot ? (pedestrian(e.kind) ? 8.f : 2.8f) : 7.f;
+                    const float gap = foot ? (pedestrian(e.kind) ? 13.f : 2.8f) : 7.f;
                     if (d >= (sum + gap) * (sum + gap)) return true;
                     const auto other = site(graph, q).xz;
                     for (auto port : {a, b}) {
-                        if (q.edge != port.edge) continue;
+                        if (port.edge == missing) continue;
+                        if (q.edge != port.edge) {
+                            auto node = endpoint(graph, port);
+                            if (node == missing || (node != e.from && node != e.to)) continue;
+                            port = {q.edge, node == e.from ? 0 : e.line.size() - 1,
+                                    node == e.from ? 0 : e.length};
+                        }
                         const auto junction = site(graph, port).xz;
                         const float apron = 1.55f * (sum + gap);
                         if (std::abs(q.along - port.along) < apron * 1.1f &&
@@ -323,6 +338,10 @@ struct Builder {
         return true;
     }
 
+    static bool useful(float old, float direct) {
+        return std::isfinite(old) && old >= 2.1f * direct && old - direct >= 60;
+    }
+
     bool shortcut(Port a, Port b, float before) {
         auto low = site(graph, a), high = site(graph, b);
         if (low.height > high.height) {
@@ -337,7 +356,7 @@ struct Builder {
         std::vector<Point> line;
         std::optional<Stairway> stairs;
         const auto attempt = Clock::now();
-        if (district.stairs.size() < 10 && rise > 2 && rise > 0.16f * run) {
+        if (district.stairs.size() < 12 && rise > 2 && rise > 0.16f * run) {
             // Leave room for a level apron beyond the paved shoulder, including oblique entrances.
             const auto setback = [&](Port q) {
                 float cosine = Vector2DotProduct(axis, tangent(graph, q));
@@ -414,7 +433,7 @@ struct Builder {
         for (Id i = 1; i < line.size(); ++i)
             length +=
                 std::hypot(Vector2Distance(line[i - 1].xz, line[i].xz), line[i].height - line[i - 1].height);
-        if (before < 1.8f * length || before - length < 36) return false;
+        if (!useful(before, length)) return false;
         auto id = insert(a, b, stairs ? Class::stair : Class::passage, d, std::move(line));
         district.shortcuts.push_back({id, before, before - length});
         if (stairs) district.stairs.push_back(*stairs);
@@ -457,7 +476,7 @@ struct Builder {
                 if (cost.empty()) cost = from_port(graph, a);
                 const float old = distance_to(graph, cost, a, b);
                 const float direct = std::hypot(run, rise);
-                if (!std::isfinite(old) || old < 1.8f * direct || old - direct < 36) continue;
+                if (!useful(old, direct)) continue;
                 const float view = std::clamp((p.height - q.height) * (-v.y / run), 0.f, 12.f);
                 const float score = std::min(350.f, old - direct) + 9 * std::min(8.f, old / direct) +
                                     12 * std::min(rise, 12.f) + 360 * rise / run + 3 * view +
@@ -468,7 +487,7 @@ struct Builder {
         std::ranges::stable_sort(ranked, std::greater{}, &Offer::score);
         int tries = 0;
         for (auto offer : ranked) {
-            if (district.shortcuts.size() >= 18 || tries++ >= 2400) break;
+            if (district.shortcuts.size() >= 24 || tries++ >= 2400) break;
             const auto a = index.at(offer.a, 7), b = index.at(offer.b, 7);
             if (a.edge == missing || b.edge == missing) {
                 ++district.rejected_paths;
@@ -476,7 +495,7 @@ struct Builder {
             }
             const float old = distance_to(graph, from_port(graph, a), a, b);
             const float run = Vector2Distance(offer.a, offer.b);
-            if (old < 1.8f * run || old - run < 36 || !shortcut(a, b, old)) ++district.rejected_paths;
+            if (!useful(old, run) || !shortcut(a, b, old)) ++district.rejected_paths;
         }
         district.analysis_ms = elapsed(start) - district.stair_ms - district.path_ms;
     }
@@ -538,6 +557,13 @@ struct Builder {
         for (auto [p, dir, score] : starts) {
             if (district.streets >= 85) break;
             auto a = index.at(p, 14);
+            if (a.edge == missing && score < 0.44f) {
+                // An opposite departure can reuse the exact junction from this generation.
+                a = index.closest(p, 0.01f, [&](Port q) {
+                    auto node = endpoint(graph, q);
+                    return node != missing && graph.nodes[node].incident.size() == 3;
+                });
+            }
             if (a.edge == missing) continue;
             auto kind = generation || score > 0.68f ? Class::lane : Class::local;
             const float len = variation(seed + 13, p + dir);

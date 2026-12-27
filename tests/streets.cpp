@@ -157,7 +157,7 @@ int main() {
     check(d.shortcuts.size() > d.stairs.size() && d.stairs.size() >= 2, "Missing passages or flights");
     for (auto link : d.shortcuts) {
         const auto& e = g.edges.at(link.edge);
-        check(pedestrian(e.kind) && link.saved >= 36 && link.before / e.distance >= 1.8f &&
+        check(pedestrian(e.kind) && link.saved >= 60 && link.before / e.distance >= 2.1f &&
                   std::abs(link.before - e.distance - link.saved) < 0.001f,
               "Trivial shortcut");
         const auto vehicle = distances(g, e.from, false), walk = distances(g, e.from, true);
