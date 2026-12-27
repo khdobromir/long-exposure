@@ -1,4 +1,5 @@
 #include "exploration.hpp"
+#include "survey.hpp"
 #include "streets.hpp"
 #include "road_geometry.hpp"
 #include "road_surface.hpp"
@@ -17,6 +18,20 @@ void check(bool pass, const char* message) {
         std::fprintf(stderr, "%s\n", message);
         std::exit(1);
     }
+}
+
+void triangle_limits() {
+    // Residential chords on this seed clip a second face for only a few micrometres.
+    const auto f = terrain::generate(6);
+    const auto d = grow(f, roads::generate(f).graph, 6);
+    const auto surface = roads::integrate(f, d.graph, terrain::coast, {}, d.stairs);
+    struct Check {
+        void add(const roads::Edge& edge, double, float grade) {
+            check(grade <= edge.design.limit, "Missed surface triangle");
+        }
+    } validator;
+    for (const auto& edge : d.graph.edges)
+        if (edge.kind != Class::stair) survey::measure_surface(validator, edge, surface.field);
 }
 
 void directions() {
@@ -103,6 +118,7 @@ void climb(const terrain::Field& field, const Stairway& s) {
 
 int main() {
     directions();
+    triangle_limits();
     const auto f = terrain::generate(42);
     const auto n = roads::generate(f);
     const auto d = grow(f, n.graph, 42), again = grow(f, n.graph, 42);
@@ -112,6 +128,7 @@ int main() {
           "Growth or repeatability");
     for (auto marker : n.anchors)
         check(g.nodes.at(marker.node).site.xz == n.graph.nodes.at(marker.node).site.xz, "Anchor moved");
+    check(survey::crossings(g) == 0, "Nonincident or duplicate intersection");
     bool west = false, east = false;
     for (Id i = 0; i < g.edges.size(); ++i) {
         const auto& e = g.edges[i];

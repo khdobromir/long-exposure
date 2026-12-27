@@ -76,33 +76,39 @@ int limit_grades(const terrain::Field& original, const Graph& graph, std::span<f
         float rise, limit;
     };
     std::vector<Constraint> constraints;
-    const auto position = [&](Vector2 p) {
-        return Vector2{p.x + grid.half_x(), p.y + grid.half_z()} / grid.spacing;
+    // Keep the sub-cell offset when a chord clips a triangle beside a grid vertex.
+    struct Position {
+        double x, z;
     };
-    std::vector<float> cuts;
+    const auto position = [&](Vector2 p) {
+        return Position{(static_cast<double>(p.x) + grid.half_x()) / grid.spacing,
+                        (static_cast<double>(p.y) + grid.half_z()) / grid.spacing};
+    };
+    std::vector<double> cuts;
     for (const auto& edge : graph.edges)
         for (Id i = 1; i < edge.line.size(); ++i) {
             const auto p = position(edge.line[i - 1].xz), q = position(edge.line[i].xz);
-            const auto direction = Vector2Normalize(q - p);
+            const auto direction = Vector2Normalize(edge.line[i].xz - edge.line[i - 1].xz);
             // Split at grid lines and the NE-SW diagonals, in cell units.
             cuts = {0, 1};
-            const auto split = [&](float x, float y) {
-                for (float s = std::floor(std::min(x, y)) + 1; s < std::max(x, y); s += 1)
+            const auto split = [&](double x, double y) {
+                for (double s = std::floor(std::min(x, y)) + 1; s < std::max(x, y); s += 1)
                     cuts.push_back((s - x) / (y - x));
             };
             split(p.x, q.x);
-            split(p.y, q.y);
-            split(p.x + p.y, q.x + q.y);
+            split(p.z, q.z);
+            split(p.x + p.z, q.x + q.z);
             std::ranges::sort(cuts);
             for (Id k = 1; k < cuts.size(); ++k) {
                 if (cuts[k] == cuts[k - 1]) continue;
-                const auto t = Vector2Lerp(p, q, (cuts[k - 1] + cuts[k]) / 2);
+                const double f = (cuts[k - 1] + cuts[k]) / 2;
+                const Position t{std::lerp(p.x, q.x, f), std::lerp(p.z, q.z, f)};
                 const int x = std::clamp(static_cast<int>(t.x), 0, grid.nx - 1);
-                const int z = std::clamp(static_cast<int>(t.y), 0, grid.nz - 1);
+                const int z = std::clamp(static_cast<int>(t.z), 0, grid.nz - 1);
                 const auto a = static_cast<Id>(z * (grid.nx + 1) + x), c = a + static_cast<Id>(grid.nx + 1);
                 const float limit = edge.design.limit * grid.spacing;
                 const float rise = limit * (edge.kind >= Class::local ? 0.96f : 0.99f);
-                if (t.x - static_cast<float>(x) + t.y - static_cast<float>(z) <= 1)
+                if (t.x - x + t.z - z <= 1)
                     constraints.push_back({a, a + 1, c, direction, rise, limit});
                 else
                     constraints.push_back({c + 1, c, a + 1, direction, rise, limit});
@@ -114,8 +120,8 @@ int limit_grades(const terrain::Field& original, const Graph& graph, std::span<f
         if (static_cast<float>(row) * grid.spacing - grid.half_z() <= foot) return h;
         return std::clamp(value, h - max_cut, h + max_cut);
     };
-    const int passes = std::ranges::any_of(graph.edges, [](const Edge& e) { return e.kind >= Class::local; })
-                           ? 160 : 40;
+    const int passes =
+        std::ranges::any_of(graph.edges, [](const Edge& e) { return e.kind >= Class::local; }) ? 160 : 40;
     for (int pass = 0; pass < passes; ++pass) {
         float excess = 0;
         for (auto [i, j, k, d, rise, limit] : constraints) {
