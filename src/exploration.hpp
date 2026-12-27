@@ -45,6 +45,7 @@ class Observer {
 public:
     Observer() = default;
     explicit Observer(const terrain::Field& field);
+    Observer(const terrain::Field& field, View start);
     void resettle(const terrain::Field& field);
     void update(Input input, float seconds, bool active, std::span<const BoundingBox> obstacles,
                 const terrain::Field* field = nullptr);

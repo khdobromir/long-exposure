@@ -8,6 +8,77 @@ uniform int mode;
 uniform bool contours;
 out vec4 finalColor;
 
+in vec4 bands;   // Inset from each corridor edge, absolute profile grade
+in vec2 paint;   // Collector lateral offset and station in metres
+in vec2 grading; // Signed earthwork and distance from a collector endpoint
+uniform int roadMode;
+
+float stripe(float distanceToLine, float halfWidth, float pixel) {
+    float blur = max(pixel * 0.6, 0.001);
+    return (1.0 - smoothstep(halfWidth - blur, halfWidth + blur, abs(distanceToLine)))
+           * min(1.0, halfWidth / blur);
+}
+
+// Smooth union of adjacent corridors, separately for verge and asphalt.
+float joinStreets(vec3 d) {
+    float a = max(d.y, d.z);
+    float h = max(0.0, 2.4 - abs(d.y - d.z));
+    a += h * h / 9.6;
+    h = max(0.0, 2.4 - abs(d.x - a));
+    return max(a, d.x) + h * h / 9.6;
+}
+
+vec3 streets(vec3 ground, float sun) {
+    float inset = joinStreets(bands.xyz);
+    float pixel = clamp(fwidth(inset), 0.001, 1.0);
+    float cover = smoothstep(-0.55 * pixel, 0.55 * pixel, inset);
+    bool tram = bands.x >= 0.0;
+    bool collector = bands.y >= 0.0;
+    // RoadMode::classes, graph, grade
+    if (roadMode == 1 || roadMode == 2) {
+        vec3 road = tram ? vec3(1.0, 0.68, 0.18) :
+                    collector ? vec3(0.13, 0.87, 0.98) : vec3(1.0, 0.49, 0.64);
+        return mix(ground * 0.73, road, cover);
+    }
+    if (roadMode == 6) {
+        float grade = bands.w;
+        vec3 road = grade < 0.05 ? vec3(0.23, 0.87, 0.55) :
+                    grade < 0.08 ? vec3(1.0, 0.86, 0.23) :
+                    grade <= 0.12 ? vec3(1.0, 0.49, 0.14) : vec3(0.96, 0.16, 0.23);
+        return mix(ground, road, cover);
+    }
+
+    float residential = 1.0 - smoothstep(-1.0, 1.5, max(bands.x, bands.y));
+    vec3 asphalt = mix(vec3(0.29, 0.33, 0.37), vec3(0.34, 0.37, 0.39), residential);
+    vec3 slab = vec3(0.65, 0.67, 0.66);
+    vec3 ivory = vec3(0.91, 0.89, 0.79);
+    vec3 drain = vec3(0.22, 0.27, 0.30);
+    float edge = joinStreets(bands.xyz - vec3(2.0, 0.56, 0.30));
+    float blur = clamp(fwidth(edge), 0.001, 1.0);
+    float shoulder = 1.0 - smoothstep(-0.5 * blur, 0.5 * blur, edge);
+    float joint = stripe(mod(position.x, 2.0) - 1.0, 0.01, fwidth(position.x));
+    vec3 paving = slab - vec3(tram ? joint * 0.12 : 0.0);
+    vec3 surface = mix(asphalt, paving, shoulder * 0.84);
+    surface = mix(surface, drain, stripe(edge + 0.06, 0.045, blur));
+    surface = mix(surface, ivory, stripe(edge - 0.18, 0.055 - 0.016 * residential, blur)
+                                   * (1.0 - 0.3 * residential));
+    float lane = stripe(paint.x, 0.065, fwidth(paint.x));
+    float dash = stripe(mod(paint.y, 8.0) - 4.0, 1.65, fwidth(paint.y));
+    if (collector && !tram && grading.y > 6.0 && bands.x < -1.0)
+        surface = mix(surface, ivory, lane * dash * 0.85);
+    if (tram) {
+        float lateral = 8.0 - bands.x;
+        float rail = abs(lateral - 1.62) - 0.72;
+        surface = mix(surface, vec3(0.46, 0.49, 0.50), 1.0 - smoothstep(2.83, 2.91, lateral));
+        surface = mix(surface, ivory, stripe(lateral - 2.92, 0.066, pixel));
+        surface = mix(surface, vec3(0.14, 0.18, 0.22), stripe(rail, 0.094, pixel));
+        surface = mix(surface, vec3(0.76, 0.79, 0.80), stripe(rail, 0.039, pixel));
+    }
+    vec3 lit = surface * (vec3(0.57, 0.62, 0.69) + sun * vec3(0.68, 0.59, 0.48));
+    float haze = 1.0 - exp(-0.0025 * distance(eye.xz, position.xz));
+    return mix(ground, mix(lit, vec3(0.81, 0.86, 0.89), haze), cover);
+}
+
 float isoline(float interval, float width, float footprint) {
     float offset = abs(fract(position.y / interval + 0.5) - 0.5) * interval;
     float pixel = max(footprint, 0.0001);
@@ -37,6 +108,15 @@ void main() {
         color = mix(color, vec3(0.83, 0.34, 0.28), smoothstep(0.29, 0.31, grade));
     } else {
         color = n * 0.5 + 0.5;
+    }
+    if (mode == 4) {
+        float delta = roadMode < 0 ? 0.0 : grading.x;
+        vec3 ink = delta < 0.0 ? vec3(0.14, 0.60, 1.0) : vec3(1.0, 0.47, 0.14);
+        color = mix(vec3(0.17, 0.21, 0.25) + sun * 0.12, ink, min(1.0, abs(delta)));
+    } else if (roadMode >= 0) {
+        color = streets(color, sun);
+    } else if (roadMode == -2) {
+        color *= 0.73;
     }
     if (contours) {
         float footprint = fwidth(position.y);

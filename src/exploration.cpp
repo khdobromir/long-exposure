@@ -113,8 +113,9 @@ Vector3 View::direction() const {
     return forward;
 }
 
-Observer::Observer(const terrain::Field& field) {
-    view_ = {{-56, 0, 98}, 42, -13};
+Observer::Observer(const terrain::Field& field) : Observer(field, {{-56, 0, 98}, 42, -13}) {}
+
+Observer::Observer(const terrain::Field& field, View start) : view_(start) {
     resettle(field);
 }
 

@@ -119,7 +119,8 @@ void draw_stats(const Pacing& pacing, const FrameHistory& frames, const Observer
 int main(int argc, char** argv) {
     const auto options = parse_options({argv + 1, static_cast<std::size_t>(argc - 1)});
     if (!options) {
-        std::fputs("Usage: long-exposure [[--terrain] [--seed UINT32] | --graybox | --reference]\n", stderr);
+        std::fputs("Usage: long-exposure [[--roads | --terrain] [--seed UINT32] | --graybox | --reference]\n",
+                   stderr);
         return EXIT_FAILURE;
     }
     const Window window;
@@ -130,9 +131,10 @@ int main(int argc, char** argv) {
     std::optional<TerrainScene> terrain_scene;
     TerrainDisplay display;
     Observer observer;
-    if (options->scene == Scene::terrain) {
-        if (!terrain_scene.emplace().rebuild(options->seed)) return EXIT_FAILURE;
-        observer = Observer(terrain_scene->field());
+    if (options->scene == Scene::terrain || options->scene == Scene::roads) {
+        if (!terrain_scene.emplace(options->scene == Scene::roads).rebuild(options->seed))
+            return EXIT_FAILURE;
+        observer = terrain_scene->spawn();
     } else if (options->scene == Scene::reference) {
         if (!reference.emplace().valid()) return EXIT_FAILURE;
     } else {
@@ -186,6 +188,13 @@ int main(int argc, char** argv) {
                 display.mode = static_cast<TerrainMode>((static_cast<int>(display.mode) + 1) % 4);
             if (IsKeyPressed(KEY_F4)) display.contours = !display.contours;
             if (IsKeyPressed(KEY_F7)) display.features = !display.features;
+            if (terrain_scene->streets()) {
+                if (IsKeyPressed(KEY_F9) && !terrain_scene->comparing())
+                    display.road = static_cast<RoadMode>((static_cast<int>(display.road) + 1) %
+                                                         static_cast<int>(RoadMode::count));
+                if (IsKeyPressed(KEY_F10) && terrain_scene->compare())
+                    observer.resettle(terrain_scene->field());
+            }
             const bool next = IsKeyPressed(KEY_F5), previous = IsKeyPressed(KEY_F6);
             if (next != previous) {
                 if (terrain_scene->rebuild(next ? terrain_scene->seed() + 1 : terrain_scene->seed() - 1))
@@ -194,7 +203,9 @@ int main(int argc, char** argv) {
                     TraceLog(LOG_WARNING, "Terrain rebuild failed, keeping previous seed");
             }
         }
-        if (!reference)
+        if (terrain_scene && active && IsKeyPressed(KEY_R))
+            observer = terrain_scene->spawn();
+        else if (!reference)
             observer.update(active ? sample_input() : Input{}, GetFrameTime(), active, solids,
                             terrain_scene ? &terrain_scene->field() : nullptr);
         else

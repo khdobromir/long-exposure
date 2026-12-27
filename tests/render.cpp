@@ -49,6 +49,35 @@ bool check_terrain() {
     return scene.rebuild(42) && ColorIsEqual(shaded, sample({}));
 }
 
+bool check_roads() {
+    TerrainScene scene(true);
+    if (!scene.rebuild(42) || !scene.streets() || scene.streets()->unresolved() != 0 ||
+        scene.triangles() != 320000 || scene.road_triangles() < 15000 || scene.sections() != 8)
+        return false;
+    const auto sample = [&](RoadMode mode) {
+        BeginDrawing();
+        scene.draw({{40, 24, -172}, 0, -89.9f, 60}, {.road = mode});
+        Image frame = LoadImageFromScreen();
+        EndDrawing();
+        if (!IsImageValid(frame)) return Color{};
+        const Color center = GetImageColor(frame, frame.width / 2, frame.height / 2);
+        UnloadImage(frame);
+        return center;
+    };
+    const auto tram = sample(RoadMode::final);
+    const auto classes = sample(RoadMode::classes);
+    const auto grade = sample(RoadMode::grade);
+    const auto delta = sample(RoadMode::earthwork);
+    if (!scene.compare() || !scene.comparing() || scene.sections() != 4) return false;
+    const auto original = sample(RoadMode::final);
+    std::printf("Tram, class, grade, delta, original red: %d %d %d %d %d\n", tram.r, classes.r, grade.r,
+                delta.r, original.r);
+    if (tram.r < 50 || tram.r > 155 || classes.r < 235 || grade.g < 200 || grade.r > 90 || delta.r > 90 ||
+        ColorIsEqual(tram, original) || !scene.rebuild(43) || !scene.comparing() || !scene.compare())
+        return false;
+    return scene.rebuild(42) && ColorIsEqual(tram, sample(RoadMode::final));
+}
+
 bool check_scene() {
     const ReferenceScene scene;
     if (!scene.valid()) return false;
@@ -72,7 +101,7 @@ int main() {
     SetConfigFlags(FLAG_WINDOW_HIDDEN);
     InitWindow(320, 180, "Long Exposure render test");
     if (!IsWindowReady()) return 1;
-    const bool success = check_scene() && check_city() && check_terrain();
+    const bool success = check_scene() && check_city() && check_terrain() && check_roads();
     CloseWindow();
     return success ? 0 : 1;
 }

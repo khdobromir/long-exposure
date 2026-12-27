@@ -4,6 +4,7 @@
 #include <raymath.h>
 
 #include <algorithm>
+#include <cmath>
 #include <utility>
 #include <filesystem>
 
@@ -111,12 +112,13 @@ void CityScene::draw(const View& view) const {
     EndMode3D();
 }
 
-TerrainScene::TerrainScene() : material_(LoadMaterialDefault()) {
+TerrainScene::TerrainScene(bool with_roads) : material_(LoadMaterialDefault()), with_roads_(with_roads) {
     material_.shader = load_shader("terrain.frag", "terrain.vert");
     if (!IsShaderValid(material_.shader) || material_.shader.id == rlGetShaderIdDefault()) return;
     eye_ = GetShaderLocation(material_.shader, "eye");
     mode_ = GetShaderLocation(material_.shader, "mode");
     contours_ = GetShaderLocation(material_.shader, "contours");
+    road_mode_ = GetShaderLocation(material_.shader, "roadMode");
     range_ = GetShaderLocation(material_.shader, "elevations");
 }
 
@@ -129,7 +131,7 @@ TerrainScene::Part::~Part() {
     UnloadMesh(mesh);
 }
 
-bool TerrainScene::Part::upload(terrain::Section& data) {
+bool TerrainScene::Part::upload(terrain::Section& data, roads::RoadMesh* road) {
     // raylib selects indexed drawing by testing mesh.indices even with a VAO.
     indices = std::move(data.indices);
     mesh.vertexCount = static_cast<int>(data.positions.size() / 3);
@@ -137,33 +139,115 @@ bool TerrainScene::Part::upload(terrain::Section& data) {
     mesh.vertices = data.positions.data();
     mesh.normals = data.normals.data();
     mesh.indices = indices.data();
+    if (road) {
+        mesh.tangents = road->bands.data();
+        mesh.texcoords = road->paint.data();
+        mesh.texcoords2 = road->grading.data();
+    }
     UploadMesh(&mesh, false);
     mesh.vertices = nullptr;
     mesh.normals = nullptr;
+    mesh.tangents = nullptr;
+    mesh.texcoords = nullptr;
+    mesh.texcoords2 = nullptr;
     return mesh.vaoId && mesh.vboId && mesh.vboId[RL_DEFAULT_SHADER_ATTRIB_LOCATION_POSITION] &&
            mesh.vboId[RL_DEFAULT_SHADER_ATTRIB_LOCATION_NORMAL] &&
-           mesh.vboId[RL_DEFAULT_SHADER_ATTRIB_LOCATION_INDICES];
+           mesh.vboId[RL_DEFAULT_SHADER_ATTRIB_LOCATION_INDICES] &&
+           (!road || (mesh.vboId[RL_DEFAULT_SHADER_ATTRIB_LOCATION_TANGENT] &&
+                      mesh.vboId[RL_DEFAULT_SHADER_ATTRIB_LOCATION_TEXCOORD] &&
+                      mesh.vboId[RL_DEFAULT_SHADER_ATTRIB_LOCATION_TEXCOORD2]));
+}
+
+bool TerrainScene::upload_original(const terrain::Field& field, std::vector<Part>& parts) {
+    auto data = terrain::build_sections(field);
+    std::vector<Part> next(data.size());
+    for (std::size_t i = 0; i < next.size(); ++i)
+        if (!next[i].upload(data[i])) return false;
+    parts.swap(next);
+    return true;
+}
+
+bool TerrainScene::compare() {
+    if (!original_) return false;
+    if (comparison_.empty() && !upload_original(*original_, comparison_)) return false;
+    comparing_ = !comparing_;
+    return true;
+}
+
+Observer TerrainScene::spawn() const {
+    if (!network_ || comparing_ || network_->anchors[roads::overlook].node == roads::missing)
+        return Observer(field());
+    const auto& graph = network_->graph;
+    const auto& node = graph.nodes[network_->anchors[roads::overlook].node];
+    const auto& line = graph.edges[node.incident.front()].line;
+    const auto p = line[line.size() / 6].xz;
+    const auto delta = line[std::min(line.size() - 1, line.size() / 6 + 14)].xz - p;
+    return Observer(field(), {{p.x, 0, p.y}, std::atan2(delta.x, -delta.y) * RAD2DEG, -10});
 }
 
 bool TerrainScene::rebuild(terrain::Seed seed) {
-    if (eye_ < 0 || mode_ < 0 || contours_ < 0 || range_ < 0) return false;
+    if (eye_ < 0 || mode_ < 0 || contours_ < 0 || range_ < 0 || road_mode_ < 0) return false;
     const double start = GetTime();
     auto next = terrain::generate(seed);
-    const double generated = GetTime();
-    auto data = terrain::build_sections(next);
-    std::vector<Part> parts(data.size());
-    const double built = GetTime();
-    int triangles = 0;
+    TerrainTimings timing;
+    timing.generation = (GetTime() - start) * 1000;
+    std::optional<terrain::Field> original;
+    std::optional<roads::Network> network;
+    std::optional<roads::Surface> surface;
+    if (with_roads_) {
+        network = roads::generate(next);
+        for (const auto& link : network->links)
+            if (link.failure != roads::Failure::none)
+                TraceLog(LOG_WARNING, "Seed %u: %s: %s", static_cast<unsigned>(seed), link.name,
+                         roads::describe(link.failure));
+        for (roads::Id i = 0; i < roads::places; ++i)
+            if (network->anchors[i].node == roads::missing)
+                TraceLog(LOG_WARNING, "Unresolved destination: %s", roads::names[i]);
+        const double before = GetTime();
+        surface = roads::integrate(next, network->graph);
+        if (surface->invalid_grades) {
+            TraceLog(LOG_WARNING, "Seed %u: surface grade validation failed", static_cast<unsigned>(seed));
+            return false;
+        }
+        timing.integration = (GetTime() - before) * 1000;
+    }
+    const double before = GetTime();
+    auto data = terrain::build_sections(surface ? surface->field : next);
+    timing.construction = (GetTime() - before) * 1000;
+    std::vector<roads::RoadMesh> road_data;
+    if (surface) {
+        const double built = GetTime();
+        road_data = roads::extract_roads(*surface, data);
+        original = std::move(next);
+        next = std::move(surface->field);
+        surface.reset();
+        timing.road_mesh = (GetTime() - built) * 1000;
+    }
+    std::vector<Part> parts(data.size()), streets(road_data.size()), comparison;
+    int triangles = 0, road_triangles = 0;
+    const double upload = GetTime();
     for (std::size_t i = 0; i < parts.size(); ++i) {
         if (!parts[i].upload(data[i])) return false;
         triangles += parts[i].mesh.triangleCount;
     }
-    timings_ = {(generated - start) * 1000, (built - generated) * 1000, (GetTime() - built) * 1000};
+    for (std::size_t i = 0; i < streets.size(); ++i) {
+        if (!streets[i].upload(road_data[i].surface, &road_data[i])) return false;
+        road_triangles += streets[i].mesh.triangleCount;
+    }
+    timing.upload = (GetTime() - upload) * 1000;
+    if (comparing_ && !upload_original(*original, comparison)) return false;
     // Commit only a complete replacement. Local parts release the previous VAOs.
     meshes_.swap(parts);
+    streets_.swap(streets);
+    comparison_.swap(comparison);
     field_ = std::move(next);
+    original_ = std::move(original);
+    network_ = std::move(network);
     seed_ = seed;
-    triangles_ = triangles;
+    triangles_ = triangles + road_triangles;
+    road_triangles_ = road_triangles;
+    timing.total = (GetTime() - start) * 1000;
+    timings_ = timing;
     return true;
 }
 
@@ -205,14 +289,24 @@ void TerrainScene::draw(const View& view, TerrainDisplay display) const {
     rlSetClipPlanes(0.08, 620);
     BeginMode3D(camera);
     rlSetClipPlanes(near_plane, far_plane);
-    const int mode = static_cast<int>(display.mode), contours = display.contours;
+    const bool earthwork = !comparing_ && network_ && display.road == RoadMode::earthwork;
+    const int mode = earthwork ? 4 : static_cast<int>(display.mode), contours = display.contours;
     const Vector2 range{field().minimum(), field().maximum()};
     SetShaderValue(material_.shader, eye_, &view.position, SHADER_UNIFORM_VEC3);
     SetShaderValue(material_.shader, mode_, &mode, SHADER_UNIFORM_INT);
     SetShaderValue(material_.shader, contours_, &contours, SHADER_UNIFORM_INT);
     SetShaderValue(material_.shader, range_, &range, SHADER_UNIFORM_VEC2);
-    for (const auto& part : meshes_)
+    const bool tinted = display.road == RoadMode::graph || display.road == RoadMode::classes;
+    const int terrain_only = !comparing_ && network_ && tinted ? -2 : -1;
+    SetShaderValue(material_.shader, road_mode_, &terrain_only, SHADER_UNIFORM_INT);
+    for (const auto& part : comparing_ ? comparison_ : meshes_)
         DrawMesh(part.mesh, material_, MatrixIdentity());
+    if (network_ && !comparing_) {
+        const int road = static_cast<int>(display.road);
+        SetShaderValue(material_.shader, road_mode_, &road, SHADER_UNIFORM_INT);
+        for (const auto& part : streets_)
+            DrawMesh(part.mesh, material_, MatrixIdentity());
+    }
     if (display.features) draw_features(field());
     EndMode3D();
 }

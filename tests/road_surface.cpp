@@ -1,4 +1,5 @@
 #include "road_surface.hpp"
+#include "exploration.hpp"
 
 #include <raymath.h>
 
@@ -34,6 +35,67 @@ void contact(const Graph& graph, const Surface& surface) {
             }
         }
     }
+}
+
+void walking(const Network& network, const terrain::Field& field) {
+    const auto& graph = network.graph;
+    const auto& node = graph.nodes[network.anchors[overlook].node];
+    const auto& line = graph.edges[node.incident.front()].line;
+    auto first = line.front().xz;
+    Observer player(field, {{first.x, 0, first.y}, 0, -11, 48});
+    const auto check_eye = [&](const terrain::Field& ground) {
+        const auto p = player.view().position;
+        const float h = ground.sample(p.x, p.z).height;
+        check(player.aerial() ? p.y >= h + tuning::radius && p.y <= h + tuning::ceiling
+                              : std::abs(p.y - h - tuning::eye) < 0.0001f,
+              "Walking clearance");
+    };
+    // Trace an actual bend from the overlook, then cross the verge.
+    for (Id i = 1; i < 110; ++i) {
+        const auto p = player.view().position;
+        const auto dir = line[i].xz - Vector2{p.x, p.z};
+        const float yaw = std::atan2(dir.x, -dir.y) * RAD2DEG;
+        for (int frame = 0; frame < 4; ++frame) {
+            player.update({.forward = true, .mouse = {(yaw - player.view().yaw) / tuning::sensitivity, 0}},
+                          0.1f, true, {}, &field);
+            check_eye(field);
+        }
+        check(std::abs(player.view().position.y - p.y) < 0.18f, "Vertical jump along road");
+    }
+    for (int i = 0; i < 80; ++i) {
+        const auto before = player.view().position;
+        player.update({.right = true}, 0.05f, true, {}, &field);
+        check_eye(field);
+        check(std::abs(player.view().position.y - before.y) < 0.13f, "Discontinuous verge");
+    }
+    const auto original = terrain::generate(43);
+    const auto replacement = integrate(original, roads::generate(original).graph);
+    const auto saved = player.view();
+    player.resettle(replacement.field);
+    check_eye(replacement.field);
+    player.update({.toggle = true}, 0.02f, true, {}, &replacement.field);
+    player.resettle(field); // during lift
+    check_eye(field);
+    for (int i = 0; i < 20; ++i)
+        player.update({.forward = true, .up = true, .fast = true}, 0.1f, true, {}, &field);
+    const auto flying = player.view();
+    player.resettle(replacement.field);
+    check_eye(replacement.field);
+    check(player.aerial() && player.view().position.x == flying.position.x &&
+              player.view().position.z == flying.position.z,
+          "Airborne rebuild moved horizontally");
+    player.update({.toggle = true}, 0.05f, true, {}, &replacement.field);
+    player.resettle(field);
+    player.update({}, 0.1f, true, {}, &field);
+    player.resettle(replacement.field); // during fade-in
+    for (int i = 0; i < 3; ++i)
+        player.update({}, 0.1f, true, {}, &replacement.field);
+    check_eye(replacement.field);
+    const auto restored = player.view();
+    check(!player.aerial() && restored.position.x == saved.position.x &&
+              restored.position.z == saved.position.z && restored.yaw == saved.yaw &&
+              restored.pitch == saved.pitch && restored.fov == saved.fov,
+          "Saved viewpoint lost across rebuilds");
 }
 
 void partition(const Surface& surface) {
@@ -101,4 +163,5 @@ int main() {
     check(changed > 1000 && changed < 40000, "No grading or widespread deformation");
     contact(n.graph, a);
     partition(a);
+    walking(n, a.field);
 }

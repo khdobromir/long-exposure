@@ -223,8 +223,13 @@ int main() {
     const char* negative[]{"--seed", "-1"};
     const char* mixed[]{"--graybox", "--reference"};
     const char* unknown[]{"--seed", "42x"};
+    const char* streets[]{"--roads", "--seed", "42"};
+    const char* conflict[]{"--roads", "--terrain"};
+    const char* gray_seed[]{"--graybox", "--seed", "2"};
     const auto selected = parse_options(explicit_seed);
-    check(parse_options({})->scene == Scene::terrain && selected && selected->seed == 4294967295u &&
+    check(parse_options({})->scene == Scene::roads && parse_options(streets)->scene == Scene::roads &&
+              !parse_options(conflict) && !parse_options(gray_seed) && selected &&
+              selected->scene == Scene::terrain && selected->seed == 4294967295u &&
               !parse_options(bad_seed) && !parse_options(negative) && !parse_options(mixed) &&
               !parse_options(unknown),
           "Scene selection or unsigned seed parsing");
