@@ -2,4 +2,12 @@
 /CMakeUserPresets.json
 /compile_commands.json
 
-freehand-*
+/ROADMAP.md
+codex-session-*.md
+codex-session-*.html
+codex-session-*.json
+codex-session-*.jsonl
+freehand-*.md
+freehand-*.html
+freehand-*.json
+freehand-*.jsonl
