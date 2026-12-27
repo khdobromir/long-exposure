@@ -51,6 +51,13 @@ bool reachable(const Site& s, const terrain::Field& field, Entrance& g) {
 }
 } // namespace
 
+Site::Tread Site::tread(int index) const {
+    if (!gate.steps) return {0, 1, gate.height, level};
+    const float i = static_cast<float>(index), n = static_cast<float>(gate.steps);
+    const auto y = std::lerp(gate.height, level, i / n);
+    return {std::max(0.f, (i - .5f) / n), std::min(1.f, (i + .5f) / n), y, y};
+}
+
 float Site::contact(float x, float z) const {
     if (std::abs(x - gate.x) > gate.width / 2 || z >= strip + gate.run) return level;
     return std::lerp(gate.height, level, std::clamp((z - strip) / gate.run, 0.f, 1.f));
@@ -182,12 +189,8 @@ void build_walls(Plan& plan, const terrain::Field& field) {
         edge(l, r, g.height);
         if (site.level != g.height) {
             // The two returns face the path. Stepped returns follow individual treads.
-            const int count = std::max(1, g.steps);
-            for (int i = 0; i < count; ++i) {
-                const float f = static_cast<float>(i) / static_cast<float>(count);
-                const float t = static_cast<float>(i + 1) / static_cast<float>(count);
-                float y = std::lerp(g.height, site.level, f), z = std::lerp(g.height, site.level, t);
-                if (g.steps) y = z = std::max(y, z);
+            for (int i = 0; i <= g.steps; i++) {
+                auto [f, t, y, z] = site.tread(i);
                 if (y == site.level && z == site.level) continue;
                 const float a = Site::strip + g.run * f, b = Site::strip + g.run * t;
                 plan.walls.push_back({site.at(left, a), site.at(left, b), y, z, site.level, site.level});

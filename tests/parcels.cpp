@@ -1,6 +1,7 @@
 #include "parcels.hpp"
 #include "road_surface.hpp"
 #include "exploration.hpp"
+#include "parcel_checks.hpp"
 #include <iostream>
 #include <cstdlib>
 
@@ -166,6 +167,17 @@ void check_district() {
                   "unique and separate");
         }
     }
+    auto sections = terrain::build_sections(field);
+    auto road = roads::extract_roads(surface, sections);
+    const auto mesh = build_meshes(p, sections, road);
+    survey::Coverage coverage;
+    for (auto& m : sections)
+        coverage.add(m);
+    for (auto& m : road)
+        coverage.add(m.surface);
+    for (auto& batch : mesh.terraces)
+        coverage.add(batch.surface);
+    check(!coverage.invalid && std::abs(coverage.area - 160000) < .1, "winding and total ground coverage");
     walk(surface.field, std::move(p));
     check(west > 10 && east > 10 && tram > 15 && lanes && paths && landings && steps,
           "both hills, shops and walking links");

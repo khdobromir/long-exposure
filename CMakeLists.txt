@@ -59,7 +59,7 @@ endfunction()
 
 add_library(geography STATIC src/terrain.cpp src/coast.cpp src/terrain_mesh.cpp
     src/routing.cpp src/road_geometry.cpp src/roads.cpp src/road_surface.cpp src/streets.cpp src/stairs.cpp
-    src/land.cpp src/parcels.cpp src/terraces.cpp)
+    src/land.cpp src/parcels.cpp src/terraces.cpp src/parcel_mesh.cpp)
 le_defaults(geography)
 target_link_libraries(geography PUBLIC raylib)
 set(scene_sources src/scene.cpp src/exploration.cpp src/district.cpp)

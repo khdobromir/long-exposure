@@ -36,6 +36,10 @@ struct Site {
     Quad shape(float margin = 0) const;
     Quad approach() const;
     float rear(float x) const { return depth + 2 * x * skew / width; }
+    struct Tread {
+        float begin, end, y, z;
+    };
+    Tread tread(int index) const;
     float contact(float x, float z) const;
     static constexpr float strip = 0.36f;
 };
