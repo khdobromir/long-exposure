@@ -1,6 +1,7 @@
 #include "scene.hpp"
 
 #include <cstdio>
+#include <string_view>
 
 namespace {
 bool check_city() {
@@ -168,12 +169,17 @@ bool check_scene() {
 }
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    const bool baseline = argc == 1 || (argc == 2 && std::string_view(argv[1]) == "--baseline");
+    const bool parcels = argc == 1 || (argc == 2 && std::string_view(argv[1]) == "--parcels");
+    if (!baseline && !parcels) return 2;
     SetConfigFlags(FLAG_WINDOW_HIDDEN);
     InitWindow(320, 180, "Long Exposure render test");
     if (!IsWindowReady()) return 1;
-    const bool success = check_scene() && check_city() && check_terrain() && check_roads() &&
-                         check_streets() && check_parcels();
+    bool success = true;
+    if (baseline)
+        success = check_scene() && check_city() && check_terrain() && check_roads() && check_streets();
+    if (parcels) success = check_parcels() && success;
     CloseWindow();
     return success ? 0 : 1;
 }

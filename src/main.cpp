@@ -57,8 +57,8 @@ void draw_legend(const TerrainScene& scene, TerrainDisplay display) {
             "Platform elevation    /    Blue  low    Yellow  high",
             "Net earthwork    /    Blue  cut    Orange  fill    Dark  balanced",
             "Wall exposure    /    Yellow  low    Red  2 m or higher",
-            "Rejected    /    Orange  space    Red  taken    Purple  access    Wine  relief    Lime  gap    "
-            "Yellow  bend"};
+            ("Rejected    /    Orange  space    Red  taken    Purple  access    Wine  relief    Lime  gap    "
+             "Yellow  bend")};
         auto text = labels[static_cast<int>(display.parcel)];
         DrawRectangle(14, y, MeasureText(text, 17) + 24, 38, {23, 33, 45, 218});
         DrawText(text, 26, y + 10, 17, ink);
