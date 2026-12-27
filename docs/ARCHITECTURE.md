@@ -1,8 +1,8 @@
-# Stage 1B.1 architecture
+# Stage 1B.2 architecture
 
 ## Lifetime and input
 
-`src/main.cpp` validates arguments with `src/options.hpp`, opens a noncopyable raylib window, then constructs `TerrainScene` by default, `CityScene` with `--graybox` or `ReferenceScene` with `--reference`. Only the selected scene needs its shaders. Reverse destruction releases scene resources before closing the context. Window or scene initialization failure returns a nonzero exit status.
+`src/main.cpp` validates arguments with `src/options.hpp`, opens a noncopyable raylib window, then constructs `TerrainScene(true)` by default or with `--roads`, `TerrainScene(false)` with `--terrain`, `CityScene` with `--graybox` or `ReferenceScene` with `--reference`. Only the selected scene needs its shaders. Reverse destruction releases scene resources before closing the context. Window or scene initialization failure returns a nonzero exit status.
 
 The main thread samples keys, relative mouse displacement and wheel input into an `Input` value. The observer never polls devices. `DisableCursor` enters relative mode; resetting the virtual cursor **after** capture aligns GLFW's accumulator with raylib even when Wayland rejects absolute warping. Capture changes and fullscreen switches discard input for the transition frame. Focus loss and F1 release immediately cancel velocity. `EndDrawing` presents, enforces the limit and polls events. Escape and close requests use `WindowShouldClose`.
 
@@ -26,6 +26,14 @@ The terrain path supplies a field to `Observer::update` with no district boxes. 
 
 F5 and F6 rebuild synchronously before the observer update. A successful replacement reprojects the active pose and, in flight, the saved walking pose. Lift and fade continue normally. After relocation the active walking view is already authoritative. A failed mesh upload leaves the previous complete scene active.
 
+### Primary streets
+
+The `geography` library runs without a window. [Roads](ROADS.md) describes the search, refinement and measurements. `routing.cpp` answers a single directed terrain request. `roads.cpp` chooses sites and assembles a graph, using `road_geometry.cpp` for fillets, profiles and validation. `Network` retains anchor identities, graph samples, successful raw routes and diagnostics. Node and edge indices belong to that network.
+
+`road_surface.cpp` blends profiles and shoulders into a fresh field, corrects grades on crossed triangles and partitions the mesh. The observer samples this field directly. Draw batches never define collision. A walking reset selects a point a quarter of the way along the first edge from the overlook, looking downhill. The original terrain uses its own spawn.
+
+`TerrainScene::rebuild` constructs replacements locally, checks surface grades, uploads all parts and swaps ownership on success. A rejected connection leaves a diagnostic in the network. A failed scene rebuild retains the previous field and meshes. F10 lazily uploads the original mesh, switches both rendering and contact, and resettles the observer. A seed change during comparison rebuilds both versions. Old parts release their GPU handles while the context is live.
+
 ### Graybox
 
 `src/district.cpp` authors one location, not a layout generator. A piecewise linear height profile along Z descends 18 m over two inclines separated by a level cross street. Street slabs break at the same contours used for ground contact. Houses have level plinths embedded in the slope. The central 4.4 m road, offset side streets and a 2.2 m pedestrian cut meet the flat tram district. Two pairs of rails run east-west along a 12 m road with 3 m pavements. The skyline is outside the ±90 m playable bounds.
@@ -34,16 +42,16 @@ Construction helpers emit colored faces and solid bounds from the same measureme
 
 ## Rendering and diagnostics
 
-`TerrainScene` builds four indexed sections and sets the camera, elevation range, mode and contour uniforms. `terrain.vert` passes world position and smooth normal to `terrain.frag`. F7 draws depth-tested markers only when enabled. The terrain and graybox share 0.08–620 m clipping. The reference scene retains the original projection.
+`TerrainScene` builds four indexed terrain sections and, for the current road site, four indexed road and shoulder batches. It sets the camera, elevation range, mode and contour uniforms. `terrain.vert` passes world position and smooth normal to `terrain.frag`. Road batches use the tangent and two UV streams for corridor distances, paint and grading. F9 selects material views or overlays. Paths are depth-tested, while node and anchor markers use screen space. F7 draws depth-tested geographical markers only when enabled. The terrain and graybox share 0.08–620 m clipping. The reference scene retains the original projection.
 
 `src/scene.cpp` expands the authored faces into one static triangle mesh on startup. Only positions and byte colors are uploaded; temporary face and vertex storage is discarded. The CPU keeps the collision list. There is no per-frame mesh rebuilding, culling hierarchy or framebuffer readback. `BeginMode3D` uses 0.08–620 m clipping for the city. `reference.vert` supplies position and color for the graybox and reference. `district.frag` derives flat normals from position derivatives, combines ambient and directional light and blends toward the clear color with distance. Geometry is in world coordinates with an identity model transform.
 
 The reference scene still renders the grid, positive RGB axes, rotating cube, sphere and cylinder. `src/scene_state.hpp` updates its angle independently of drawing. CMake stages GLSL 330 files with `configure_file(COPYONLY)` beside each executable. The loader uses `GetApplicationDirectory`, checks files and rejects the built-in shader fallback.
 
-`src/diagnostics.hpp` owns pacing policy and a fixed 120-sample ring. F8 temporarily removes the 60 FPS cap and requests swap interval zero; leaving, timeout or focus loss restores the VSync preference and appropriate limit. F3 shows raylib FPS and wall intervals including waiting, with mean and nearest-rank p95 reset on limit changes. Terrain generation, mesh construction and upload submission use separate host elapsed timers. GPU execution is unmeasured. Submitted mesh triangles do not count overlay work or measure GPU draw calls.
+`src/diagnostics.hpp` owns pacing policy and a fixed 120-sample ring. F8 temporarily removes the 60 FPS cap and requests swap interval zero; leaving, timeout or focus loss restores the VSync preference and appropriate limit. F3 shows raylib FPS and wall intervals including waiting, with mean and nearest-rank p95 reset on limit changes. Terrain generation, mesh construction and upload submission use separate host elapsed timers. The overlay does not time GPU execution. With F3 enabled, the nearest road lookup scans the graph for diagnostics only. Submitted mesh triangles do not count overlay work or measure GPU draw calls.
 
 ## Checks
 
 CMake scopes C++26, warnings and optional sanitizers to project targets. The pinned raylib archive includes GLFW; Linux builds both Wayland and X11 by default. Audio and automatic F12 screenshots remain disabled.
 
-`tests/update.cpp` covers the reference update, benchmark policy and rolling statistics. `tests/exploration.cpp` checks movement, limits, collision, transitions and a complete downhill/return route without a window. `tests/terrain.cpp` covers analytic surfaces, seeds, geometry, launch arguments and movement across rebuilds. The optional `tests/render.cpp` reads the real back buffer before swap for all three scenes. It detects missing assets and empty or incorrect output, not full visual correctness. See the [README](../README.md) for builds, manual validation and platform caveats.
+`tests/update.cpp` covers the reference update, benchmark policy and rolling statistics. `tests/exploration.cpp` checks movement, limits, collision, transitions and a complete downhill/return route without a window. `tests/terrain.cpp` covers analytic surfaces, seeds, geometry, launch arguments and movement across rebuilds. The routing, roads and road-surface tests check synthetic terrain against Dijkstra, topology, curved approaches, grade correction, partitioning and contact. The separate `road-metrics` target surveys seeds. The optional `tests/render.cpp` reads the real back buffer before swap for all four scenes. It detects missing assets and empty or incorrect output, not full visual correctness. See the [README](../README.md) for builds, manual validation and platform caveats.

@@ -1,6 +1,6 @@
 # Working on Long Exposure
 
-Long Exposure is an atmospheric first-person photography game. Stage 1B.1 defaults to procedural terrain. Keep `--graybox` available for the authored district and `--reference` for Stage 0 graphics checks. Read `README.md`, `docs/ARCHITECTURE.md`, `docs/VISION.md` and the relevant source before changing behavior. Read `docs/TERRAIN.md` before changing terrain. Consult the pinned upstream headers or official documentation when API behavior matters.
+Long Exposure is an atmospheric first-person photography game. Stage 1B.2 defaults to terrain-aware primary roads (`--roads`). Keep `--terrain` for the unmodified landscape, `--graybox` for the authored district and `--reference` for Stage 0 graphics checks. Read `README.md`, `docs/ARCHITECTURE.md`, `docs/VISION.md` and the relevant source before changing behavior. Read `docs/TERRAIN.md` and `docs/ROADS.md` before changing terrain or roads. Consult the pinned upstream headers or official documentation when API behavior matters.
 
 - Use C++26 features verified on GCC and Clang, raylib, OpenGL 3.3 and GLSL 330. Keep code, comments and documentation in English. Use clear names, explicit ownership, RAII and small value types. Release GPU resources before the context closes.
 - Keep updates independent of drawing and testable without a display. Prefer direct raylib calls and simple composition over general-purpose engine layers. Preserve existing behavior; avoid unrelated edits, speculative systems and unrequested stage changes.
@@ -10,6 +10,8 @@ Long Exposure is an atmospheric first-person photography game. Stage 1B.1 defaul
 Run `cmake --preset debug`, `cmake --build --preset debug`, `ctest --preset debug` and `./build/debug/long-exposure`. Substitute `release`, `relwithdebinfo` or `sanitized` as appropriate. For rendering changes, configure with `-DLE_GRAPHICS_TESTS=ON` and test with a display; see the README for Wayland caveats.
 
 Add regression coverage for meaningful logic. Verify changes with relevant builds, tests, warnings and `git status`; report anything not run or failing. Update the relevant documentation when controls, behavior, dependencies or architecture change.
+
+For routing or integration changes, build the opt-in Release `road-metrics` target. Check seeds 24–55 and the regression cases 60, 61 and 88. Keep extended sweeps separate from normal CTest. Preserve the shared terrain triangulation for rendering and walking, the original field for F10 and the hard limits for every road class.
 
 ## Git workflow
 
