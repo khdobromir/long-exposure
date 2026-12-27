@@ -67,6 +67,7 @@ struct Builder {
     Plan& plan;
     const terrain::Field& field;
     terrain::Seed seed;
+    std::vector<Site> landings;
 
     void propose(Site s, float desired) {
         Reason why = Reason::space;
@@ -161,10 +162,6 @@ struct Builder {
                     plan.rejected.push_back({center, Reason::bend});
                     continue;
                 }
-                if (variation(salt + 17, p) < (stair ? .24f : hill ? .13f : low ? .035f : .07f)) {
-                    plan.rejected.push_back({center, Reason::gap});
-                    continue;
-                }
                 Site s{};
                 s.id = (static_cast<std::uint64_t>(id) << 32) |
                        (static_cast<unsigned>(n) * 2u + (sign > 0 ? 1u : 0u));
@@ -180,6 +177,11 @@ struct Builder {
                 s.use = low ? (wide ? Use::mixed : Use::shop) : hill ? Use::hillside : Use::house;
                 s.vehicle = !tram && !streets::pedestrian(edge.kind);
                 s.landing = stair != nullptr;
+                if (stair && stair->flights >= 5) landings.push_back(s);
+                if (variation(salt + 17, p) < (stair ? .24f : hill ? .13f : low ? .035f : .07f)) {
+                    plan.rejected.push_back({center, Reason::gap});
+                    continue;
+                }
                 const auto inland = field.sample(center.x, center.y);
                 const float available = (hill  ? 10.f
                                          : low ? 16.f
@@ -219,7 +221,7 @@ Plan develop(const terrain::Field& field, const streets::District& district, ter
     plan.bins.resize(static_cast<Id>(columns(grid) * ((grid.nz + pitch - 1) / pitch)));
     const auto begin = Clock::now();
     plan.land_ms = std::chrono::duration<double, std::milli>(begin - start).count();
-    Builder builder{plan, field, seed};
+    Builder builder{plan, field, seed, {}};
     // Secure landing access before allocating the adjoining residential edges.
     for (auto kind : {Class::tram, Class::stair, Class::collector, Class::residential, Class::local,
                       Class::lane, Class::passage}) {
@@ -248,6 +250,13 @@ Plan develop(const terrain::Field& field, const streets::District& district, ter
             });
             break;
         }
+    }
+    // Give long descents a second chance at enclosure without displacing any earlier claim.
+    for (auto s : builder.landings) {
+        if (std::ranges::find(plan.sites, s.id, &Site::id) != plan.sites.end()) continue;
+        s.origin -= s.inward * .15f;
+        s.clearance -= .15f;
+        builder.propose(s, 7.f);
     }
     auto before = Clock::now();
     plan.subdivision_ms = std::chrono::duration<double, std::milli>(before - begin).count() -

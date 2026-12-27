@@ -240,6 +240,12 @@ void check_district() {
     }
     check(std::ranges::any_of(p.sites, [](const auto& s) { return s.garden.has_value(); }),
           "concave rear gardens");
+    check(!d.stairs.empty(), "district has stairs");
+    const auto& stair = *std::ranges::max_element(d.stairs, {}, &streets::Stairway::run);
+    for (int side : {-1, 1})
+        check(std::ranges::any_of(p.sites, [&](const Site& s) {
+            return s.landing && s.side == side && Vector2Distance(s.origin, stair.at(stair.run() / 2)) < 20;
+        }), "long descent has reachable sites on both sides");
     auto sections = terrain::build_sections(field);
     auto road = roads::extract_roads(surface, sections);
     const auto mesh = build_meshes(p, sections, road);
