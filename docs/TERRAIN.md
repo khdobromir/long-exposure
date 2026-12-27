@@ -1,6 +1,6 @@
 # Coastal terrain
 
-The original field remains independently explorable with `--terrain`. The default [road scene](ROADS.md) retains it for F10 and derives a second field for walking and rendering. Both use the same coordinates, triangle split and query rules below. The storage figures here describe the original terrain alone.
+The original field remains independently explorable with `--terrain`. Both the default [street scene](STREETS.md) and [primary roads](ROADS.md) retain it for F10 and derive a second field for walking and rendering. All three share the coordinates and triangle split below. The storage figures here describe the original terrain alone.
 
 ## Working scale
 
@@ -39,7 +39,7 @@ Let u and v be cell fractions along X and Z. Corner heights A, B, C and D corres
 
 Height is continuous, while derivatives can jump across triangle edges. `Sample::dx` and `dz` are dimensionless rise per horizontal metre. The geometric normal is normalized (−dx, 1, −dz). Grade is the gradient length. Multiply by 100 for percent or take atan and convert radians to degrees. `directional({x,z})` normalizes the supplied direction and returns its signed dot product with the gradient, with zero for a zero direction. The gradient points uphill. (−dz, dx) is tangent to a contour. Treat a near-zero gradient as having no preferred heading before normalizing either vector.
 
-The observer uses triangle height after each horizontal displacement. Its ground eye is 1.65 m above grade. Flight stays 0.30–120 m above the local surface. The terrain path has no overhead geometry or collision boxes. The [graybox solver](ARCHITECTURE.md) relies on its own monotone Z profile and remains separate.
+The observer queries `ground` after each horizontal displacement. This returns triangle height except at [stairs and their margins](STREETS.md#steps-and-contact), where a continuous walking profile covers the foundation. The underlying triangle remains available through `sample`. The walking eye is 1.65 m above grade. Flight stays 0.30–120 m above the local surface. The terrain path has no overhead geometry or collision boxes. The [graybox solver](ARCHITECTURE.md) relies on its own monotone Z profile and remains separate.
 
 ## Rendering and cost
 

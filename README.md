@@ -1,7 +1,7 @@
 # Long Exposure
 
 > [!NOTE]
-> Long Exposure is an early playable prototype with procedural coastal terrain, terrain-aware roads, walking and aerial exploration. Photography and the living city are still in development.
+> You can walk or fly through a procedural hillside district with local streets, footpaths and stairways. Photography and the living city are still in development.
 
 Long Exposure is a first-person photography game set in a fictional contemporary Japanese coastal city. Narrow lanes wind up from a busy commercial waterfront into quiet hillside neighborhoods. A familiar street may look a little different when you return.
 
@@ -9,7 +9,9 @@ The aim is to reward observation. Find a frame between rooftops, wait for the li
 
 ## Exploring the prototype
 
-The procedural district spans 400 × 400 metres. Start below the western overlook, follow the residential road down to the valley and climb toward the eastern spur. The tram avenue crosses the lower plain. F10 reveals the terrain before construction.
+The procedural district spans 400 × 400 metres. Start below the western overlook, follow the residential road down to the valley and climb toward the eastern spur. The tram avenue crosses the lower plain. Press P to see which streets belong to the primary network, or F10 to see the terrain before construction.
+
+For a long descent on seed 42, follow the western road downhill to the local street near (−112, 56). Follow it east to (−92, 42) and take the concrete path toward the valley. The staircase drops about 14 m in seven flights. F3 shows your coordinates in X, Y, Z order. The pairs here give X and Z in metres.
 
 Use `--graybox` to walk a separate, authored 180 m district with houses and overhead wires. Follow them downhill to the tram street, then turn east and climb the paved cut near X = 15 m. The rotating primitives in `--reference` provide a graphics check.
 
@@ -31,6 +33,7 @@ cmake --preset debug
 cmake --build --preset debug
 ctest --preset debug
 ./build/debug/long-exposure
+./build/debug/long-exposure --streets --seed 42
 ./build/debug/long-exposure --roads
 ./build/debug/long-exposure --roads --seed 61
 ./build/debug/long-exposure --terrain
@@ -39,7 +42,7 @@ ctest --preset debug
 ./build/debug/long-exposure --reference
 ```
 
-Choose one scene per launch. Roads are the default. Both procedural scenes accept an optional decimal `--seed` from 0 to 4294967295 (default 42).
+Choose one scene per launch. The complete network is the default (`--streets`). Use `--roads` for primary roads alone or `--terrain` for the original landscape. All three procedural scenes accept an optional decimal `--seed` from 0 to 4294967295 (default 42).
 
 Substitute `release`, `relwithdebinfo` or `sanitized` for `debug` throughout. The last preset builds Debug with AddressSanitizer and UndefinedBehaviorSanitizer for project code (GCC/Clang, supported runtimes required). Each preset uses Ninja and writes `compile_commands.json` under `build/<preset>/`. For a separate Clang build on Linux:
 
@@ -63,14 +66,15 @@ Windows is a secondary, unverified target. Use the same Ninja presets in a C++26
 | Q / E | Descend / ascend in aerial mode (120 m above local grade maximum) |
 | R | Reset to the current scene’s walking view |
 | F1 | Release the cursor and pause exploration / recapture and resume |
-| F2 | Roads and terrain. Cycle shaded, elevation, slope and normal views |
+| F2 | Procedural scenes. Cycle shaded, elevation, slope and normal views |
 | F3 | Toggle frame, scene and camera diagnostics (initially visible) |
-| F4 | Roads and terrain. Toggle 2 m minor and 10 m major contours |
-| F5 / F6 | Roads and terrain. Regenerate with next / previous seed, wrapping at the limits |
-| F7 | Roads and terrain. Toggle ridge, valley and protected region markers |
+| F4 | Procedural scenes. Toggle 2 m minor and 10 m major contours |
+| F5 / F6 | Procedural scenes. Regenerate with next / previous seed, wrapping at the limits |
+| F7 | Procedural scenes. Toggle ridge, valley and protected region markers |
 | F8 | Toggle uncapped diagnostics for at most 10 seconds, with VSync requested off and stats visible |
-| F9 | Roads only. Cycle final, classes, graph, anchors, raw search, refined centrelines, profile grade and cut/fill |
-| F10 | Roads only. Toggle original terrain and integrated roads, including walking contact. F9 pauses during comparison |
+| F9 | Cycle road views through classes, graph, anchors, primary search and refinement, grades and cut/fill. The full network adds orientation, development depth, pedestrian links, landings and savings |
+| P | In `--streets`, switch between full and primary networks at the same seed. Resets F9 and keeps the viewpoint above the active surface |
+| F10 | In either network, compare with the original terrain, including walking contact. F9 and P pause during comparison |
 | F11 | Switch between windowed and fullscreen |
 | V | Toggle requested VSync outside benchmark mode (on initially); the normal cap remains active |
 | Esc or close window | Quit |
@@ -89,20 +93,24 @@ cmake --build --preset debug
 ctest --preset debug -V
 ```
 
-The render test opens a hidden window, loads staged shaders from a different working directory and samples the reference cube, the graybox, the terrain and the roads across visualization modes and rebuilds. Use `-DLE_GRAPHICS_TESTS=OFF` to return to display-free tests. Missing shaders must stop the corresponding scene from starting.
+The render test opens a hidden window, loads staged shaders from a different working directory and samples the reference cube, the graybox, the terrain, the primary roads and the complete street network across visualization modes and rebuilds. Use `-DLE_GRAPHICS_TESTS=OFF` to return to display-free tests. Missing shaders must stop the corresponding scene from starting.
 
-For a terrain pass, inspect the plain and both ridges, cycle F2, toggle contours and features, then compare F5 and F6 from the same aerial position. Return with Tab and check 1.65 m above ground. In the road scene, compare the raw and refined bends with F9. Toggle F10 while airborne, then return to the saved walking view. The optional display-free survey writes CSV to stdout and connection failures to stderr.
+For a terrain pass, inspect the plain and both ridges, cycle F2, toggle contours and features, then compare F5 and F6 from the same aerial position. Return with Tab and check 1.65 m above ground. In the road scene, compare the raw and refined bends with F9. Toggle F10 while airborne, then return to the saved walking view. The optional display-free surveys write CSV to stdout and failures to stderr.
 
 ```sh
 cmake --preset release
-cmake --build --preset release --target road-metrics
+cmake --build --preset release --target road-metrics street-metrics
 out=build/validation/roads
 mkdir -p "$out"
 ./build/release/road-metrics 24 55 >"$out/road_metrics.csv" 2>"$out/road_metrics.log"
 ./build/release/road-metrics 0 127 >"$out/road_metrics_extended.csv" 2>"$out/road_metrics_extended.log"
+out=build/validation/streets
+mkdir -p "$out"
+./build/release/street-metrics 24 55 >"$out/street_metrics.csv" 2>"$out/street_metrics.log"
+./build/release/street-metrics 0 127 >"$out/street_metrics_extended.csv" 2>"$out/street_metrics_extended.log"
 ```
 
-[Road metrics](docs/ROADS.md#validation) distinguish failed attempts, unavailable loops and invalid districts. Use Release for timing. Debug builds with sanitizers can take several seconds per regeneration.
+[Road metrics](docs/ROADS.md#validation) distinguish failed attempts, unavailable loops and invalid districts. [Streets and stairways](docs/STREETS.md) explains the inspection modes, how the network grows and how to interpret the accessibility measurements. Use Release for timing. Debug builds with sanitizers can take several seconds per regeneration.
 
 For `--graybox`, walk the loop, slide along a plinth, try the wheel and reset, then fly over a roof and descend onto it. Tab back and verify the original view. Test F1, focus loss while moving, resize, F11, Esc and `./build/debug/long-exposure --reference`. Hide F3 for composition captures and keep validation files under `build/validation/graybox/`, not in source control.
 

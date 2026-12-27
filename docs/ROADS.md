@@ -1,6 +1,6 @@
 # Primary roads
 
-The northern tram avenue, central valley and two climbs give the district a readable structure from eye height. The west road winds up to the overlook. The east road has room for a wider traverse. A common landform keeps the district recognizable across seeds. Terrain and available space determine the bends and which return connections fit. Use `--roads` to explore this network independently.
+The northern tram avenue, central valley and two climbs give the district a readable structure from eye height. The west road winds up to the overlook. The east road has room for a wider traverse. A common landform keeps the district recognizable across seeds. Terrain and available space determine the bends and which return connections fit. Use `--roads` to explore this network independently. The [default district](STREETS.md) adds local streets and walking connections to a copy of the primary graph. Press P there to compare the two networks. The statistics below describe primary roads alone.
 
 ## Coordinates and configuration
 
@@ -81,7 +81,7 @@ For distance d and reach R, use `a = smoothstep(0, 1, (R-d)/5)` and `weight = a/
 
 A bend's inner edge can be steeper than its centre. Split centreline chords at the grid lines and cell diagonals. For each crossed triangle, project its three heights onto the permitted directional-grade interval using 99% of the class cap. Clamp corrections to the earthwork limits relative to the original field. Stop below 0.00005 m maximum excess or after 40 passes, then check against the actual hard limit. An invalid surface aborts scene replacement.
 
-Build the terrain mesh once from this field. Transfer whole changed or road-adjacent triangles to a road batch per 200 × 200 cell section. Each triangle occurs exactly once. Positions, winding, normals and the NE–SW split agree with walking and flying queries across seams. The default district submits 320,000 triangles in eight batches. F10 switches to four original sections, loaded on demand.
+Build the terrain mesh once from this field. Transfer whole changed or road-adjacent triangles to a road batch per 200 × 200 cell section. Each triangle occurs exactly once. Positions, winding, normals and the NE–SW split agree with walking and flying queries across seams. The primary network submits 320,000 triangles in eight batches. F10 switches to four original sections, loaded on demand.
 
 The [terrain shader](../assets/shaders/terrain.frag) combines interpolated class insets, joins streets with a smooth maximum, and draws muted asphalt, verges, edge stripes, interrupted collector dashes and two pairs of rails flush with the surface. The track centres are 1.62 m either side of the axis with rails 0.72 m either side of each track centre. Material bands share the mesh with the ground. F9 grade uses the profile with breaks at 5%, 8% and 12%. Cut/fill uses blue and orange saturating at 1 m. F2 and F4 remain available. See [controls](../README.md#controls).
 
@@ -91,7 +91,7 @@ Build and run [road-metrics](../tests/road_metrics.cpp) as shown in the [README]
 
 `plan_m` and the overlay length are horizontal. Class lengths and `length_m` use the 3D profile. Unprefixed grades use that profile. For `surface_*`, the survey independently splits each chord at every cell and diagonal crossing in double precision and samples the constant gradient inside each triangle. Both distributions use physical lengths on their respective lines. The p95 is the first grade reaching 95% of cumulative length. `profile_error_m` is the maximum vertical difference at centreline samples. Earthwork statistics include all grid vertices, including unchanged ones.
 
-All seven CTest targets passed in GCC Debug, GCC Release, Clang Debug and GCC Debug with ASan and UBSan. The OpenGL test ran under XWayland. Its three instrumented road rebuilds made the original 20 s deadline unreliable. Sanitized builds allow 60 s for this test. The normal deadline remains 20 s.
+The seven tests in the primary road measurement run passed in GCC Debug, GCC Release, Clang Debug and GCC Debug with ASan and UBSan. The OpenGL test ran under XWayland. The three instrumented road rebuilds made the original 20 s deadline unreliable. Sanitized builds allow 60 s for this test. The normal deadline remains 20 s.
 
 ### GCC Release results
 
@@ -138,5 +138,5 @@ This is a finite, single-height district with fixed construction priorities and 
 ## Research influences
 
 - [Galin et al., Procedural Generation of Roads (2010)](https://perso.liris.cnrs.fr/egalin/Articles/2010-roads.pdf) motivates directional terrain cost, extended neighborhoods and excavation. This implementation uses heading states, short circular fillets and a height-field surface. Clothoids, bridges and tunnels are outside scope.
-- [Chen et al., Interactive Procedural Street Modeling (2008)](https://www2.cs.uh.edu/~chengu/Publications/streetModeling/street_modeling.html) informs the distinction between geographical guidance and an editable graph. Tensor fields and interactive local street modeling are deferred.
+- [Chen et al., Interactive Procedural Street Modeling (2008)](https://www2.cs.uh.edu/~chengu/Publications/streetModeling/street_modeling.html) informs the distinction between geographical guidance and an editable graph. Local streets use a doubled-angle field without an interactive editor.
 - [Hnaidi et al., Feature based terrain generation using diffusion equation (2010)](https://perso.liris.cnrs.fr/egalin/Articles/2010-terrain.pdf) informs the authored geographical features and local control of heights. The district evaluates curves directly and blends corridors locally without a diffusion solver.
