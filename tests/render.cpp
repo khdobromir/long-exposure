@@ -50,7 +50,7 @@ bool check_terrain() {
 }
 
 bool check_roads() {
-    TerrainScene scene(true);
+    TerrainScene scene(Scene::roads);
     if (!scene.rebuild(42) || !scene.streets() || scene.streets()->unresolved() != 0 ||
         scene.triangles() != 320000 || scene.road_triangles() < 15000 || scene.sections() != 8)
         return false;
@@ -78,6 +78,45 @@ bool check_roads() {
     return scene.rebuild(42) && ColorIsEqual(tram, sample(RoadMode::final));
 }
 
+bool check_streets() {
+    TerrainScene scene(Scene::streets);
+    if (!scene.rebuild(42) || !scene.district() || scene.district()->stairs.empty() ||
+        scene.triangles() <= 320000 || scene.sections() != 9)
+        return false;
+    const auto stairs = scene.district()->stairs.front();
+    const auto p = stairs.at(stairs.run() / 2);
+    const auto sample = [&](RoadMode mode) {
+        BeginDrawing();
+        scene.draw({{p.x, scene.field().ground(p.x, p.y) + 5, p.y}, 0, -89.99f, 50}, {.road = mode});
+        Image frame = LoadImageFromScreen();
+        EndDrawing();
+        if (!IsImageValid(frame)) return Color{};
+        const auto color = GetImageColor(frame, frame.width / 2, frame.height / 2);
+        UnloadImage(frame);
+        return color;
+    };
+    const auto classes = sample(RoadMode::classes);
+    if (classes.r < 185 || classes.b < 245 || classes.g > 173 ||
+        ColorIsEqual(classes, sample(RoadMode::final)))
+        return false;
+    auto observer = scene.spawn();
+    const auto saved = observer.view();
+    observer.update({.toggle = true}, 0.1f, true, {}, &scene.field());
+    if (!scene.compare() || scene.sections() != 4 || scene.toggle_primary()) return false;
+    observer.resettle(scene.field());
+    if (!scene.compare() || !scene.toggle_primary() || !scene.primary_only() || scene.district() ||
+        scene.sections() != 8 || scene.graph().edges.size() != 13)
+        return false;
+    observer.resettle(scene.field());
+    if (!scene.toggle_primary() || !ColorIsEqual(classes, sample(RoadMode::classes))) return false;
+    observer.resettle(scene.field());
+    observer.update({.toggle = true}, 0.1f, true, {}, &scene.field());
+    observer.update({}, 0.1f, true, {}, &scene.field());
+    const auto restored = observer.view().position;
+    return !observer.aerial() && restored.x == saved.position.x && restored.y == saved.position.y &&
+           restored.z == saved.position.z;
+}
+
 bool check_scene() {
     const ReferenceScene scene;
     if (!scene.valid()) return false;
@@ -101,7 +140,7 @@ int main() {
     SetConfigFlags(FLAG_WINDOW_HIDDEN);
     InitWindow(320, 180, "Long Exposure render test");
     if (!IsWindowReady()) return 1;
-    const bool success = check_scene() && check_city() && check_terrain() && check_roads();
+    const bool success = check_scene() && check_city() && check_terrain() && check_roads() && check_streets();
     CloseWindow();
     return success ? 0 : 1;
 }

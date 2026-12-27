@@ -112,7 +112,7 @@ void CityScene::draw(const View& view) const {
     EndMode3D();
 }
 
-TerrainScene::TerrainScene(bool with_roads) : material_(LoadMaterialDefault()), with_roads_(with_roads) {
+TerrainScene::TerrainScene(Scene scene) : material_(LoadMaterialDefault()), scene_(scene) {
     material_.shader = load_shader("terrain.frag", "terrain.vert");
     if (!IsShaderValid(material_.shader) || material_.shader.id == rlGetShaderIdDefault()) return;
     eye_ = GetShaderLocation(material_.shader, "eye");
@@ -140,6 +140,7 @@ bool TerrainScene::Part::upload(terrain::Section& data, roads::RoadMesh* road) {
     mesh.normals = data.normals.data();
     mesh.indices = indices.data();
     if (road) {
+        mesh.colors = road->minor.data();
         mesh.tangents = road->bands.data();
         mesh.texcoords = road->paint.data();
         mesh.texcoords2 = road->grading.data();
@@ -147,13 +148,15 @@ bool TerrainScene::Part::upload(terrain::Section& data, roads::RoadMesh* road) {
     UploadMesh(&mesh, false);
     mesh.vertices = nullptr;
     mesh.normals = nullptr;
+    mesh.colors = nullptr;
     mesh.tangents = nullptr;
     mesh.texcoords = nullptr;
     mesh.texcoords2 = nullptr;
     return mesh.vaoId && mesh.vboId && mesh.vboId[RL_DEFAULT_SHADER_ATTRIB_LOCATION_POSITION] &&
            mesh.vboId[RL_DEFAULT_SHADER_ATTRIB_LOCATION_NORMAL] &&
            mesh.vboId[RL_DEFAULT_SHADER_ATTRIB_LOCATION_INDICES] &&
-           (!road || (mesh.vboId[RL_DEFAULT_SHADER_ATTRIB_LOCATION_TANGENT] &&
+           (!road || (mesh.vboId[RL_DEFAULT_SHADER_ATTRIB_LOCATION_COLOR] &&
+                      mesh.vboId[RL_DEFAULT_SHADER_ATTRIB_LOCATION_TANGENT] &&
                       mesh.vboId[RL_DEFAULT_SHADER_ATTRIB_LOCATION_TEXCOORD] &&
                       mesh.vboId[RL_DEFAULT_SHADER_ATTRIB_LOCATION_TEXCOORD2]));
 }
@@ -172,6 +175,14 @@ bool TerrainScene::compare() {
     if (comparison_.empty() && !upload_original(*original_, comparison_)) return false;
     comparing_ = !comparing_;
     return true;
+}
+
+bool TerrainScene::toggle_primary() {
+    if (scene_ != Scene::streets || comparing_) return false;
+    primary_only_ = !primary_only_;
+    if (rebuild(seed_)) return true;
+    primary_only_ = !primary_only_;
+    return false;
 }
 
 Observer TerrainScene::spawn() const {
@@ -195,7 +206,8 @@ bool TerrainScene::rebuild(terrain::Seed seed) {
     std::optional<terrain::Field> original;
     std::optional<roads::Network> network;
     std::optional<roads::Surface> surface;
-    if (with_roads_) {
+    std::optional<streets::District> local;
+    if (scene_ != Scene::terrain) {
         network = roads::generate(next);
         for (const auto& link : network->links)
             if (link.failure != roads::Failure::none)
@@ -204,8 +216,10 @@ bool TerrainScene::rebuild(terrain::Seed seed) {
         for (roads::Id i = 0; i < roads::places; ++i)
             if (network->anchors[i].node == roads::missing)
                 TraceLog(LOG_WARNING, "Unresolved destination: %s", roads::names[i]);
+        if (scene_ == Scene::streets && !primary_only_) local = streets::grow(next, network->graph, seed);
         const double before = GetTime();
-        surface = roads::integrate(next, network->graph);
+        surface = local ? roads::integrate(next, local->graph, terrain::coast, {}, local->stairs)
+                        : roads::integrate(next, network->graph);
         if (surface->invalid_grades) {
             TraceLog(LOG_WARNING, "Seed %u: surface grade validation failed", static_cast<unsigned>(seed));
             return false;
@@ -216,15 +230,18 @@ bool TerrainScene::rebuild(terrain::Seed seed) {
     auto data = terrain::build_sections(surface ? surface->field : next);
     timing.construction = (GetTime() - before) * 1000;
     std::vector<roads::RoadMesh> road_data;
+    terrain::Section stair_data;
     if (surface) {
         const double built = GetTime();
         road_data = roads::extract_roads(*surface, data);
+        if (local) stair_data = streets::build_stairs(local->stairs);
         original = std::move(next);
         next = std::move(surface->field);
         surface.reset();
         timing.road_mesh = (GetTime() - built) * 1000;
     }
-    std::vector<Part> parts(data.size()), streets(road_data.size()), comparison;
+    std::vector<Part> parts(data.size()), streets(road_data.size()),
+        steps(stair_data.indices.empty() ? 0 : 1), comparison;
     int triangles = 0, road_triangles = 0;
     const double upload = GetTime();
     for (std::size_t i = 0; i < parts.size(); ++i) {
@@ -235,16 +252,23 @@ bool TerrainScene::rebuild(terrain::Seed seed) {
         if (!streets[i].upload(road_data[i].surface, &road_data[i])) return false;
         road_triangles += streets[i].mesh.triangleCount;
     }
+    if (!steps.empty()) {
+        if (!steps.front().upload(stair_data)) return false;
+        road_triangles += steps.front().mesh.triangleCount;
+    }
     timing.upload = (GetTime() - upload) * 1000;
     if (comparing_ && !upload_original(*original, comparison)) return false;
     // Commit only a complete replacement. Local parts release the previous VAOs.
     meshes_.swap(parts);
     streets_.swap(streets);
+    steps_.swap(steps);
+    stair_triangles_ = steps_.empty() ? 0 : steps_.front().mesh.triangleCount;
+    local_ = std::move(local);
     comparison_.swap(comparison);
     field_ = std::move(next);
     original_ = std::move(original);
     network_ = std::move(network);
-    components_ = network_ ? network_->graph.components() : 0;
+    components_ = network_ ? graph().components() : 0;
     seed_ = seed;
     triangles_ = triangles + road_triangles;
     road_triangles_ = road_triangles;
@@ -288,7 +312,7 @@ void draw_paths(const roads::Network& network, const terrain::Field& field, cons
 }
 
 // Screen-size markers stay readable even from the far side of the district.
-void draw_nodes(const roads::Network& network, Camera3D camera, RoadMode mode) {
+void draw_nodes(const roads::Network& network, const roads::Graph& graph, Camera3D camera, RoadMode mode) {
     constexpr Color dark{25, 36, 49, 255}, amber{255, 201, 97, 255};
     const auto marker = [&](roads::Point site, std::size_t degree, const char* name) {
         const Vector3 p{site.xz.x, site.height + 0.3f, site.xz.y};
@@ -317,13 +341,57 @@ void draw_nodes(const roads::Network& network, Camera3D camera, RoadMode mode) {
         }
     };
     if (mode == RoadMode::graph)
-        for (const auto& node : network.graph.nodes)
+        for (const auto& node : graph.nodes)
             marker(node.site, node.incident.size(), nullptr);
     if (mode == RoadMode::anchors)
         for (roads::Id i = 0; i < roads::places; ++i) {
             const auto id = network.anchors[i].node;
             if (id != roads::missing) marker(network.graph.nodes[id].site, 0, roads::names[i]);
         }
+}
+
+void draw_local(const streets::District& district, const terrain::Field& field, RoadMode mode) {
+    if (mode == RoadMode::orientation || mode == RoadMode::suitability) {
+        const auto point = [&](Vector2 p) { return Vector3{p.x, field.ground(p.x, p.y) + 0.4f, p.y}; };
+        for (auto c : district.field) {
+            const auto v = c.guide.axis * 3.5f;
+            if (mode == RoadMode::orientation) {
+                const Color color =
+                    c.guide.hillside > 0.5f ? Color{254, 204, 86, 255} : Color{97, 244, 249, 255};
+                DrawCylinderEx(point(c.center - v), point(c.center + v), 0.32f, 0.32f, 4, color);
+            } else if (c.depth > 0) {
+                const bool deep = c.depth >= 8 && c.depth < 30;
+                const Color color = deep && c.guide.suitability > 0.35f ? Color{64, 236, 148, 255}
+                                    : deep                              ? Color{255, 176, 77, 255}
+                                                                        : Color{99, 112, 134, 255};
+                DrawSphereEx(point(c.center), deep ? 2.45f : 1.55f, 4, 6, color);
+            }
+        }
+    }
+    if (mode == RoadMode::savings || mode == RoadMode::pedestrian) {
+        for (auto shortcut : district.shortcuts) {
+            const auto& edge = district.graph.edges[shortcut.edge];
+            const auto color =
+                mode == RoadMode::savings
+                    ? (shortcut.saved >= 150 ? Color{255, 194, 61, 255} : Color{102, 232, 181, 255})
+                    : (edge.kind == roads::Class::stair ? Color{202, 153, 255, 255}
+                                                        : Color{103, 244, 180, 255});
+            for (roads::Id i = 1; i < edge.line.size(); ++i) {
+                auto xyz = [](roads::Point p) { return Vector3{p.xz.x, p.height + 0.38f, p.xz.y}; };
+                DrawCylinderEx(xyz(edge.line[i - 1]), xyz(edge.line[i]), 1.2f, 1.2f, 5, color);
+            }
+        }
+    }
+    if (mode == RoadMode::landings) {
+        for (const auto& stairs : district.stairs)
+            for (int f = 0; f <= stairs.flights; ++f) {
+                const float s = f == 0                ? -0.75f
+                                : f == stairs.flights ? stairs.run() + 0.75f
+                                                      : stairs.begin(f) - stairs.landing / 2;
+                const auto p = stairs.at(s);
+                DrawSphereEx({p.x, stairs.height(s) + 0.3f, p.y}, 0.95f, 4, 6, GOLD);
+            }
+    }
 }
 
 void draw_features(const terrain::Field& field) {
@@ -380,9 +448,15 @@ void TerrainScene::draw(const View& view, TerrainDisplay display) const {
         SetShaderValue(material_.shader, road_mode_, &road, SHADER_UNIFORM_INT);
         for (const auto& part : streets_)
             DrawMesh(part.mesh, material_, MatrixIdentity());
+        if (!steps_.empty() && !earthwork) {
+            const int stairs = 20 + road;
+            SetShaderValue(material_.shader, road_mode_, &stairs, SHADER_UNIFORM_INT);
+            DrawMesh(steps_.front().mesh, material_, MatrixIdentity());
+        }
+        if (local_) draw_local(*local_, field(), display.road);
     }
     if (display.features) draw_features(field());
     if (network_ && !comparing_) draw_paths(*network_, field(), view, display.road);
     EndMode3D();
-    if (network_ && !comparing_) draw_nodes(*network_, camera, display.road);
+    if (network_ && !comparing_) draw_nodes(*network_, graph(), camera, display.road);
 }

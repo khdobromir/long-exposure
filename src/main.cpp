@@ -66,10 +66,16 @@ void draw_legend(const TerrainScene& scene, TerrainDisplay display) {
             item(163, {59, 70, 80, 255}, "Unchanged");
             item(326, {255, 120, 36, 255}, "Fill 1 m+");
         } else if (display.road == RoadMode::classes || display.road == RoadMode::graph) {
-            bar(402);
+            bar(scene.district() ? 848 : 402);
             item(26, {255, 173, 46, 255}, "Tram");
             item(116, {33, 222, 250, 255}, "Collector");
             item(248, {255, 125, 163, 255}, "Residential");
+            if (scene.district()) {
+                item(401, {153, 216, 83, 255}, "Local");
+                item(501, {252, 146, 69, 255}, "Lane");
+                item(598, {103, 244, 180, 255}, "Passage");
+                item(726, {202, 153, 255, 255}, "Stairs");
+            }
             if (display.road == RoadMode::graph) {
                 y -= 42;
                 bar(402);
@@ -81,7 +87,28 @@ void draw_legend(const TerrainScene& scene, TerrainDisplay display) {
                 DrawText("Via", 275, y + 10, 18, ink);
             }
         } else {
-            bar(316);
+            bar(display.road >= RoadMode::orientation ? 622 : 316);
+            if (display.road == RoadMode::orientation) {
+                item(26, {97, 244, 249, 255}, "Corridor axis");
+                item(240, {254, 204, 86, 255}, "Hillside contour axis");
+            }
+            if (display.road == RoadMode::suitability) {
+                item(26, {64, 236, 148, 255}, "Potential depth");
+                item(218, {255, 176, 77, 255}, "Difficult");
+                item(380, {99, 112, 134, 255}, "Shallow / distant");
+            }
+            if (display.road == RoadMode::pedestrian) {
+                item(26, {103, 244, 180, 255}, "Pedestrian passage");
+                item(300, {202, 153, 255, 255}, "Stair connection");
+            }
+            if (display.road == RoadMode::landings) {
+                item(26, {202, 153, 255, 255}, "Stairs");
+                item(180, GOLD, "Landings and ends");
+            }
+            if (display.road == RoadMode::savings) {
+                item(26, {102, 232, 181, 255}, "Saved 60-150 m");
+                item(240, {255, 194, 61, 255}, "Saved 150 m or more");
+            }
             if (display.road == RoadMode::anchors) item(26, {255, 201, 97, 255}, "Geographical anchors");
             if (display.road == RoadMode::raw) item(26, {255, 135, 69, 255}, "Search path and samples");
             if (display.road == RoadMode::refined) item(26, {107, 248, 219, 255}, "Refined centrelines");
@@ -138,29 +165,42 @@ void draw_stats(const Pacing& pacing, const FrameHistory& frames, const Observer
     }
     const auto grid = scene->field().grid();
     const auto ground = scene->field().sample(view.position.x, view.position.z);
+    const auto floor = scene->field().ground(view.position.x, view.position.z);
     const auto timing = scene->timings();
-    DrawText(TextFormat("%s   Seed %u   %s%s%s", streets ? "Roads" : "Terrain",
+    DrawText(TextFormat("%s   Seed %u   %s%s%s",
+                        streets ? (scene->district() ? "Streets" : "Roads") : "Terrain",
                         static_cast<unsigned>(scene->seed()), modes[static_cast<int>(display.mode)],
                         display.contours ? " + lines" : "", display.features ? " + controls" : ""),
              26, 111, 17, ink);
-    DrawText(TextFormat("Ground %.2f m   AGL %.2f m   %.1f%% (%.1f deg)", ground.height,
-                        view.position.y - ground.height, ground.grade() * 100,
-                        std::atan(ground.grade()) * RAD2DEG),
+    DrawText(TextFormat("Ground %.2f m   AGL %.2f m   %.1f%% (%.1f deg)", floor, view.position.y - floor,
+                        ground.grade() * 100, std::atan(ground.grade()) * RAD2DEG),
              26, 133, 17, ink);
     if (streets) {
-        const auto& g = streets->graph;
+        const auto& g = scene->graph();
         const auto ms = streets->ms;
-        const double planning = ms.routing + ms.anchors + ms.profile + ms.refinement + ms.network;
-        constexpr const char* classes[]{"Tram", "Collector", "Residential"};
-        std::array<int, 3> counts{};
-        for (const auto& edge : g.edges)
-            ++counts[static_cast<std::size_t>(edge.kind)];
+        double planning = ms.routing + ms.anchors + ms.profile + ms.refinement + ms.network;
+        if (auto d = scene->district())
+            planning += d->field_ms + d->growth_ms + d->analysis_ms + d->path_ms + d->stair_ms;
+        constexpr const char* classes[]{"Tram", "Collector", "Residential", "Local",
+                                        "Lane", "Passage",   "Stairs"};
+
         DrawText(TextFormat("%.2f m/s    %zu nodes    %zu edges    %.0f m    loops %d", observer.speed(),
-                            g.nodes.size(), g.edges.size(), g.length(), streets->loops),
+                            g.nodes.size(), g.edges.size(), g.length(),
+                            static_cast<int>(g.edges.size()) - static_cast<int>(g.nodes.size()) +
+                                scene->components()),
                  26, 155, 17, ink);
-        DrawText(TextFormat("T/C/R   %d / %d / %d    components %d    unresolved %d", counts[0], counts[1],
-                            counts[2], scene->components(), streets->unresolved()),
-                 26, 177, 17, streets->unresolved() ? GOLD : ink);
+        if (auto d = scene->district()) {
+            DrawText(TextFormat("%d local routes   %zu links   %zu stairs   %d unresolved", d->streets,
+                                d->shortcuts.size(), d->stairs.size(), streets->unresolved()),
+                     26, 177, 17, streets->unresolved() ? GOLD : ink);
+        } else {
+            std::array<int, 3> counts{};
+            for (const auto& edge : g.edges)
+                ++counts[static_cast<std::size_t>(edge.kind)];
+            DrawText(TextFormat("T/C/R   %d / %d / %d    components %d    unresolved %d", counts[0],
+                                counts[1], counts[2], scene->components(), streets->unresolved()),
+                     26, 177, 17, streets->unresolved() ? GOLD : ink);
+        }
         DrawText(TextFormat("%d triangles   %d road + shoulder    %d batches", scene->triangles(),
                             scene->road_triangles(), scene->sections()),
                  26, 199, 17, ink);
@@ -178,7 +218,10 @@ void draw_stats(const Pacing& pacing, const FrameHistory& frames, const Observer
                                 100 * std::abs(near.grade), near.distance),
                      26, 265, 17, {255, 221, 143, 255});
         }
-        DrawText("F9  Road view      F10  Original terrain", 26, 287, 17, ink);
+        DrawText(scene->district()       ? "F9  Views    P  Primary roads    F10  Terrain"
+                 : scene->primary_only() ? "F9  Views    P  Streets    F10  Terrain"
+                                         : "F9  Road view      F10  Original terrain",
+                 26, 287, 17, ink);
         return;
     }
     DrawText(TextFormat("%.0f x %.0f m   %d x %d samples   %.2f m/s", grid.half_x() * 2, grid.half_z() * 2,
@@ -195,7 +238,8 @@ void draw_stats(const Pacing& pacing, const FrameHistory& frames, const Observer
 int main(int argc, char** argv) {
     const auto options = parse_options({argv + 1, static_cast<std::size_t>(argc - 1)});
     if (!options) {
-        std::fputs("Usage: long-exposure [[--roads | --terrain] [--seed UINT32] | --graybox | --reference]\n",
+        std::fputs("Usage: long-exposure [[--streets | --roads | --terrain] [--seed UINT32] | --graybox | "
+                   "--reference]\n",
                    stderr);
         return EXIT_FAILURE;
     }
@@ -207,9 +251,9 @@ int main(int argc, char** argv) {
     std::optional<TerrainScene> terrain_scene;
     TerrainDisplay display;
     Observer observer;
-    if (options->scene == Scene::terrain || options->scene == Scene::roads) {
-        if (!terrain_scene.emplace(options->scene == Scene::roads).rebuild(options->seed))
-            return EXIT_FAILURE;
+    if (options->scene == Scene::terrain || options->scene == Scene::roads ||
+        options->scene == Scene::streets) {
+        if (!terrain_scene.emplace(options->scene).rebuild(options->seed)) return EXIT_FAILURE;
         observer = terrain_scene->spawn();
     } else if (options->scene == Scene::reference) {
         if (!reference.emplace().valid()) return EXIT_FAILURE;
@@ -267,7 +311,13 @@ int main(int argc, char** argv) {
             if (terrain_scene->streets()) {
                 if (IsKeyPressed(KEY_F9) && !terrain_scene->comparing())
                     display.road = static_cast<RoadMode>((static_cast<int>(display.road) + 1) %
-                                                         static_cast<int>(RoadMode::count));
+                                                         static_cast<int>(terrain_scene->district()
+                                                                              ? RoadMode::count
+                                                                              : RoadMode::orientation));
+                if (IsKeyPressed(KEY_P) && terrain_scene->toggle_primary()) {
+                    display.road = RoadMode::final;
+                    observer.resettle(terrain_scene->field());
+                }
                 if (IsKeyPressed(KEY_F10) && terrain_scene->compare())
                     observer.resettle(terrain_scene->field());
             }

@@ -168,6 +168,8 @@ Surface integrate(const terrain::Field& original, const Graph& graph, const terr
             auto& finish = pavement[index];
             if (inset > finish.inset[kind]) {
                 finish.inset[kind] = inset;
+                if (kind == static_cast<Id>(Class::passage))
+                    finish.path_offset = hit.lateral / half;
                 if (edge.kind == Class::collector) {
                     finish.lateral = hit.lateral;
                     finish.station = hit.station;
@@ -202,11 +204,11 @@ Surface integrate(const terrain::Field& original, const Graph& graph, const terr
         }
     }
     const int violations = limit_grades(original, graph, heights, land.foot, settings.routing.max_cut);
-    terrain::Field field(grid,std::move(heights),stairs);
+    terrain::Field field(grid, std::move(heights), stairs);
     for (int j = 0; j <= grid.nz; ++j)
         for (int i = 0; i <= grid.nx; ++i) {
             const auto index = static_cast<Id>(j * (grid.nx + 1) + i);
-            pavement[index].change = field.vertex(i,j) - original.vertex(i, j);
+            pavement[index].change = field.vertex(i, j) - original.vertex(i, j);
         }
     return {std::move(field), std::move(pavement), violations};
 }
@@ -248,7 +250,8 @@ std::vector<RoadMesh> extract_roads(const Surface& surface, std::span<terrain::S
                     for (Id n = 3; n < 6; ++n)
                         mesh.minor.push_back(
                             static_cast<unsigned char>(std::clamp(p.inset[n] * 63 + 128, 0.f, 255.f)));
-                    mesh.minor.push_back(255);
+                    mesh.minor.push_back(static_cast<unsigned char>(
+                        std::clamp(std::round(p.path_offset * 40) + 128, 0.f, 255.f)));
                     mesh.bands.push_back(p.grade);
                     mesh.paint.insert(mesh.paint.end(), {p.lateral, p.station});
                     mesh.grading.insert(mesh.grading.end(), {p.change, p.marking});

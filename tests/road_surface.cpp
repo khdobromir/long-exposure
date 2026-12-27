@@ -37,6 +37,25 @@ void contact(const Graph& graph, const Surface& surface) {
     }
 }
 
+void passage_end() {
+    const terrain::Grid grid{40, 40, 1};
+    const terrain::Field flat(grid, std::vector<float>(grid.count()));
+    const Point a{{-6, 0}, 0}, b{{6, 0}, 0};
+    Graph graph;
+    graph.add(a);
+    graph.add(b);
+    graph.connect({0, 1, Class::passage, {2, 0.15f, 0.25f, 0, 0}, {a, b}});
+    const auto surface = integrate(flat, graph);
+    // Beyond a mouth, interpolating signed radial distances creates a second strip of paving.
+    for (int x : {-8, 0, 8})
+        for (int z : {-1, 0, 1}) {
+            const auto i = static_cast<Id>((z + 20) * (grid.nx + 1) + x + 20);
+            const auto& finish = surface.pavement.at(i);
+            check(finish.path_offset == static_cast<float>(z), "Footway offset changed at the end");
+            if (x != 0) check(finish.inset[5] < 0, "Missing end cap");
+        }
+}
+
 void returning_bend() {
     const terrain::Grid grid{40, 40, 1};
     const terrain::Field flat(grid, std::vector<float>(grid.count()));
@@ -146,7 +165,8 @@ void partition(const Surface& surface) {
     for (const auto& road : roads) {
         inspect(road.surface);
         const auto n = road.surface.positions.size() / 3;
-        check(road.bands.size() == 4 * n && road.paint.size() == 2 * n && road.grading.size() == 2 * n,
+        check(road.minor.size() == 4 * n && road.bands.size() == 4 * n && road.paint.size() == 2 * n &&
+                  road.grading.size() == 2 * n,
               "Incomplete road material");
         for (const auto* values : {&road.bands, &road.paint, &road.grading})
             for (float v : *values)
@@ -157,6 +177,7 @@ void partition(const Surface& surface) {
 } // namespace
 
 int main() {
+    passage_end();
     returning_bend();
     const auto original = terrain::generate(42), untouched = original;
     const auto n = roads::generate(original);

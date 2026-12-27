@@ -46,7 +46,8 @@ void foundation(const Stairway& s, const auto& grid, auto visit) {
             float bed = s.height(along) - 0.025f;
             for (int f = 0; f < s.flights; ++f)
                 if (std::abs(along - s.begin(f)) <= 1.42f) {
-                    bed -= 0.36f * (s.level(1) - s.low) / s.tread;
+                    const float u = (along - s.begin(f)) / 1.42f;
+                    bed -= 0.48f * (1 - u * u) * (s.level(1) - s.low) / s.tread;
                     break;
                 }
             visit(k, j, bed);

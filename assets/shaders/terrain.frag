@@ -1,6 +1,9 @@
 #version 330 core
 
 in vec3 position;
+in vec3 localInset;
+in float pathOffset;
+in float deck;
 in vec3 normal;
 uniform vec3 eye;
 uniform vec2 elevations;
@@ -29,7 +32,16 @@ float joinStreets(vec3 d) {
 }
 
 vec3 streets(vec3 ground, float sun) {
-    float inset = joinStreets(bands.xyz);
+    float primary = joinStreets(bands.xyz);
+    // Interpolate across the centre before taking the absolute value on narrow paths.
+    // Keep the radial cap at both ends, with room for the narrow edge trim.
+    float path = min(localInset.z + 0.12, 1.0 - abs(pathOffset));
+    float street = max(localInset.x, localInset.y);
+    float minor = max(street, path);
+    float inset = max(primary, minor);
+    // Terminate concrete at the lip of the receiving street, even on an oblique approach.
+    float foot = smoothstep(-0.08, 0.08, path - street) * (1.0 - smoothstep(0.0, 0.22, street));
+    bool laneStreet = localInset.y > localInset.x;
     float pixel = clamp(fwidth(inset), 0.001, 1.0);
     float cover = smoothstep(-0.55 * pixel, 0.55 * pixel, inset);
     bool tram = bands.x >= 0.0;
@@ -38,6 +50,9 @@ vec3 streets(vec3 ground, float sun) {
     if (roadMode == 1 || roadMode == 2) {
         vec3 road = tram ? vec3(1.0, 0.68, 0.18) :
                     collector ? vec3(0.13, 0.87, 0.98) : vec3(1.0, 0.49, 0.64);
+        if (primary < 0.0 && minor > primary)
+            road = mix(laneStreet ? vec3(0.99, 0.57, 0.27) : vec3(0.60, 0.85, 0.33),
+                       vec3(0.40, 0.96, 0.71), foot);
         return mix(ground * 0.73, road, cover);
     }
     if (roadMode == 6) {
@@ -74,6 +89,13 @@ vec3 streets(vec3 ground, float sun) {
         surface = mix(surface, vec3(0.14, 0.18, 0.22), stripe(rail, 0.094, pixel));
         surface = mix(surface, vec3(0.76, 0.79, 0.80), stripe(rail, 0.039, pixel));
     }
+    float lip = smoothstep(0.04, 0.15, minor);
+    vec3 local = mix(vec3(0.59, 0.59, 0.54), vec3(0.32, 0.34, 0.35), lip);
+    if (laneStreet) local = mix(vec3(0.27, 0.29, 0.30), vec3(0.42, 0.41, 0.39), lip);
+    local = mix(local, mix(vec3(0.43, 0.44, 0.42), vec3(0.71, 0.69, 0.62), lip), foot);
+    float entrance = smoothstep(-0.15, 0.15, minor) * (1.0 - smoothstep(0.0, 0.85, primary));
+    if (minor > primary && primary < 0.0) surface = local;
+    else if (!tram || primary < 1.8) surface = mix(surface, local, entrance);
     vec3 lit = surface * (vec3(0.57, 0.62, 0.69) + sun * vec3(0.68, 0.59, 0.48));
     float haze = 1.0 - exp(-0.0025 * distance(eye.xz, position.xz));
     return mix(ground, mix(lit, vec3(0.81, 0.86, 0.89), haze), cover);
@@ -89,6 +111,19 @@ float isoline(float interval, float width, float footprint) {
 
 void main() {
     vec3 n = normalize(normal);
+    if (roadMode >= 20) {
+        float seam = smoothstep(0.01, 0.08, deck);
+        vec3 stone = n.y > 0.5 ? mix(vec3(0.44,0.45,0.44), vec3(0.72,0.70,0.64), seam)
+                              : vec3(0.38,0.39,0.39);
+        float diffuse = max(dot(n, normalize(vec3(-0.88,0.82,-0.37))),0.0);
+        float haze = 1.0 - exp(-0.0025 * distance(eye.xz,position.xz));
+        vec3 lit = stone * (vec3(0.56,0.61,0.68) + diffuse * vec3(0.56,0.47,0.38));
+        vec3 color = mix(lit, vec3(0.81,0.86,0.89), haze);
+        if (roadMode == 21 || roadMode == 22 || roadMode == 31) color = vec3(0.79,0.60,1.0);
+        if (roadMode == 26) color = vec3(0.96,0.16,0.23);
+        finalColor = vec4(color,1.0);
+        return;
+    }
     float height = (position.y - elevations.x) / max(0.001, elevations.y - elevations.x);
     float sun = max(dot(n, normalize(vec3(-0.88, 0.52, -0.37))), 0.0);
     vec3 color;

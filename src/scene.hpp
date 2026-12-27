@@ -3,6 +3,8 @@
 #include "scene_state.hpp"
 #include "district.hpp"
 #include "road_surface.hpp"
+#include "options.hpp"
+#include "streets.hpp"
 
 #include <optional>
 
@@ -41,7 +43,22 @@ private:
 
 enum class TerrainMode { shaded, elevation, slope, normals };
 
-enum class RoadMode { final, classes, graph, anchors, raw, refined, grade, earthwork, count };
+enum class RoadMode {
+    final,
+    classes,
+    graph,
+    anchors,
+    raw,
+    refined,
+    grade,
+    earthwork,
+    orientation,
+    suitability,
+    pedestrian,
+    landings,
+    savings,
+    count
+};
 
 struct TerrainDisplay {
     TerrainMode mode{};
@@ -56,7 +73,7 @@ struct TerrainTimings {
 
 class TerrainScene {
 public:
-    explicit TerrainScene(bool with_roads = false);
+    explicit TerrainScene(Scene scene = Scene::terrain);
     ~TerrainScene();
     TerrainScene(const TerrainScene&) = delete;
     TerrainScene& operator=(const TerrainScene&) = delete;
@@ -65,15 +82,20 @@ public:
     [[nodiscard]] terrain::Seed seed() const { return seed_; }
     [[nodiscard]] const terrain::Field& field() const { return comparing_ ? *original_ : *field_; }
     [[nodiscard]] const roads::Network* streets() const { return network_ ? &*network_ : nullptr; }
+    [[nodiscard]] const streets::District* district() const { return local_ ? &*local_ : nullptr; }
+    [[nodiscard]] const roads::Graph& graph() const { return local_ ? local_->graph : network_->graph; }
+    [[nodiscard]] bool primary_only() const { return primary_only_; }
+    [[nodiscard]] bool toggle_primary();
     [[nodiscard]] int road_triangles() const { return road_triangles_; }
     [[nodiscard]] int components() const { return components_; }
     [[nodiscard]] bool comparing() const { return comparing_; }
     [[nodiscard]] bool compare();
     [[nodiscard]] Observer spawn() const;
     [[nodiscard]] int sections() const {
-        return static_cast<int>(meshes_.size() + (comparing_ ? 0 : streets_.size()));
+        return static_cast<int>(comparing_ ? comparison_.size()
+                                           : meshes_.size() + streets_.size() + steps_.size());
     }
-    [[nodiscard]] int triangles() const { return triangles_; }
+    [[nodiscard]] int triangles() const { return triangles_ - (comparing_ ? stair_triangles_ : 0); }
     [[nodiscard]] TerrainTimings timings() const { return timings_; }
     void draw(const View& view, TerrainDisplay display) const;
 
@@ -90,13 +112,15 @@ private:
 
     static bool upload_original(const terrain::Field& field, std::vector<Part>& parts);
     Material material_{};
-    bool with_roads_{}, comparing_{};
+    Scene scene_;
+    bool primary_only_{}, comparing_{};
     int road_mode_{-1};
     int eye_{-1}, mode_{-1}, contours_{-1}, range_{-1};
     std::optional<terrain::Field> field_, original_;
     std::optional<roads::Network> network_;
-    std::vector<Part> meshes_, streets_, comparison_;
+    std::optional<streets::District> local_;
+    std::vector<Part> meshes_, streets_, steps_, comparison_;
     terrain::Seed seed_{};
-    int triangles_{}, road_triangles_{}, components_{};
+    int triangles_{}, road_triangles_{}, stair_triangles_{}, components_{};
     TerrainTimings timings_;
 };
