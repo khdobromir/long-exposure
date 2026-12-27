@@ -5,6 +5,7 @@
 #include "road_surface.hpp"
 #include "options.hpp"
 #include "streets.hpp"
+#include "parcel_mesh.hpp"
 
 #include <optional>
 
@@ -60,10 +61,14 @@ enum class RoadMode {
     count
 };
 
+enum class ParcelMode { off, blocks, sites, access, levels, earthwork, walls, rejected, count };
+
 struct TerrainDisplay {
     TerrainMode mode{};
     bool contours{}, features{};
     RoadMode road{};
+    ParcelMode parcel{};
+    bool proxies{};
 };
 
 struct TerrainTimings {
@@ -86,16 +91,22 @@ public:
     [[nodiscard]] const roads::Graph& graph() const { return local_ ? local_->graph : network_->graph; }
     [[nodiscard]] bool primary_only() const { return primary_only_; }
     [[nodiscard]] bool toggle_primary();
+    [[nodiscard]] bool toggle_parcels();
+    bool parcel_scene() const { return scene_ == Scene::parcels; }
     [[nodiscard]] int road_triangles() const { return road_triangles_; }
     [[nodiscard]] int components() const { return components_; }
     [[nodiscard]] bool comparing() const { return comparing_; }
     [[nodiscard]] bool compare();
     [[nodiscard]] Observer spawn() const;
-    [[nodiscard]] int sections() const {
+    [[nodiscard]] int sections(bool proxies = false) const {
         return static_cast<int>(comparing_ ? comparison_.size()
-                                           : meshes_.size() + streets_.size() + steps_.size());
+                                           : meshes_.size() + streets_.size() + steps_.size() +
+                                                 sites_.size() + (proxies ? proxies_.size() : 0));
     }
-    [[nodiscard]] int triangles() const { return triangles_ - (comparing_ ? stair_triangles_ : 0); }
+    [[nodiscard]] int triangles(bool proxies = false) const {
+        return comparing_ ? 2 * field().grid().nx * field().grid().nz
+                          : triangles_ + (proxies ? proxy_triangles_ : 0);
+    }
     [[nodiscard]] TerrainTimings timings() const { return timings_; }
     void draw(const View& view, TerrainDisplay display) const;
 
@@ -107,20 +118,20 @@ private:
         Part(const Part&) = delete;
         Part& operator=(const Part&) = delete;
         ~Part();
-        bool upload(terrain::Section& data, roads::RoadMesh* road = nullptr);
+        bool upload(terrain::Section& data, roads::RoadMesh* road = nullptr, float* attributes = nullptr);
     };
 
     static bool upload_original(const terrain::Field& field, std::vector<Part>& parts);
     Material material_{};
     Scene scene_;
-    bool primary_only_{}, comparing_{};
-    int road_mode_{-1};
+    bool primary_only_{}, comparing_{}, streets_only_{};
+    int road_mode_{-1}, parcel_mode_{-1};
     int eye_{-1}, mode_{-1}, contours_{-1}, range_{-1};
     std::optional<terrain::Field> field_, original_;
     std::optional<roads::Network> network_;
     std::optional<streets::District> local_;
-    std::vector<Part> meshes_, streets_, steps_, comparison_;
+    std::vector<Part> meshes_, streets_, steps_, comparison_, sites_, proxies_;
     terrain::Seed seed_{};
-    int triangles_{}, road_triangles_{}, stair_triangles_{}, components_{};
+    int triangles_{}, road_triangles_{}, proxy_triangles_{}, components_{};
     TerrainTimings timings_;
 };

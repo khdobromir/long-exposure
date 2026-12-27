@@ -109,8 +109,59 @@ float isoline(float interval, float width, float footprint) {
                * (1.0 - smoothstep(0.18, 0.45, footprint / interval));
 }
 
+uniform int parcelMode;
+uniform sampler2D texture0;
+
+vec3 land(vec3 color) {
+    vec2 uv = position.xz / vec2(textureSize(texture0, 0)) + 0.5;
+    ivec2 size = textureSize(texture0,0);
+    vec2 info = round(texelFetch(texture0,clamp(ivec2(uv*vec2(size)),ivec2(0),size-1),0).rg*255.0);
+    if (info.x == 1.0) return color;
+    if (info.x == 2.0) return vec3(0.20,0.27,0.37);
+    if (info.x == 3.0 || info.x == 4.0) return vec3(0.16,0.72,0.55);
+    if (info.x == 5.0) return vec3(0.52,0.35,0.33);
+    if (parcelMode == 7) return vec3(0.35,0.45,0.41);
+    return 0.59 + 0.25 * cos(info.y * 2.4 + vec3(0,2,4));
+}
+
+vec3 development(vec3 n) {
+    // Material code, local tone, wall exposure or net fill, distance below top.
+    int kind = int(round(bands.x));
+    bool wall = kind == 4;
+    bool proxy = kind >= 6;
+    float sun = max(dot(n,normalize(vec3(-0.88,0.82,-0.37))),0.0);
+    vec3 surface = mix(vec3(0.55,0.53,0.47),vec3(0.72,0.68,0.58),bands.y);
+    if (wall) {
+        surface = mix(vec3(0.38,0.41,0.42),vec3(0.56,0.56,0.53),exp(-bands.w*0.6));
+    } else if (kind == 5) surface = n.y>0.5 ? vec3(0.78,0.76,0.7) : vec3(0.38,0.39,0.41);
+    else if (proxy) {
+        surface = mix(vec3(0.54,0.59,0.66),vec3(0.86,0.8,0.7),bands.y);
+        if (kind <= 7) surface *= vec3(1.0,0.89,0.78);
+    }
+    vec3 lit = surface * (vec3(0.54,0.61,0.7) + sun * vec3(0.62,0.51,0.39));
+    float haze = 1.0-exp(-0.0025*distance(eye.xz,position.xz));
+    vec3 color = mix(lit,vec3(0.81,0.86,0.89),haze);
+    if (proxy) return color;
+    if (parcelMode==1) return land(color);
+    if (parcelMode==6 && wall) return mix(vec3(0.98,0.85,0.19),vec3(0.92,0.12,0.18),clamp(bands.z/2.0,0.0,1.0));
+    if (wall || kind==5) return color;
+    if (parcelMode==2) {
+        vec3 palette[4]=vec3[4](vec3(0.99,0.62,0.19),vec3(0.9,0.31,0.24),vec3(0.23,0.72,0.93),vec3(0.75,0.56,0.94));
+        return palette[kind]*(0.87+0.13*bands.y);
+    }
+    if (parcelMode==4 || (parcelMode==0 && mode==1))
+        return mix(vec3(0.14,0.39,0.79),vec3(1.0,0.82,0.33),position.y/52.0);
+    if (parcelMode==5)
+        return mix(vec3(0.25,0.29,0.35),bands.z<0.0?vec3(0.1,0.6,1.0):vec3(1.0,0.48,0.1),min(1.0,abs(bands.z)*4.0));
+    return color;
+}
+
 void main() {
     vec3 n = normalize(normal);
+    if (roadMode == 40) {
+        finalColor = vec4(development(n),1.0);
+        return;
+    }
     if (roadMode >= 20) {
         float seam = smoothstep(0.01, 0.08, deck);
         vec3 stone = n.y > 0.5 ? mix(vec3(0.44,0.45,0.44), vec3(0.72,0.70,0.64), seam)
@@ -153,6 +204,12 @@ void main() {
     } else if (roadMode == -2) {
         color *= 0.73;
     }
+    if (parcelMode >= 0 && mode == 0 && roadMode <= 0) {
+        float path = texture(texture0,position.xz/vec2(textureSize(texture0,0))+0.5).b;
+        float pixel = max(0.018, fwidth(path));
+        color = mix(color, vec3(0.48,0.47,0.43)+0.17*sun, smoothstep(0.44-pixel,0.44+pixel,path));
+    }
+    if (parcelMode == 1 || parcelMode == 7) color = land(color);
     if (contours) {
         float footprint = fwidth(position.y);
         float lines = max(0.46 * isoline(2.0, 0.65, footprint), 0.83 * isoline(10.0, 1.1, footprint));

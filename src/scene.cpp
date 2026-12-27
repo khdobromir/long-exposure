@@ -7,6 +7,7 @@
 #include <cmath>
 #include <utility>
 #include <filesystem>
+#include <exception>
 
 namespace {
 Shader load_shader(const char* fragment_name, const char* vertex_name = "reference.vert") {
@@ -119,6 +120,7 @@ TerrainScene::TerrainScene(Scene scene) : material_(LoadMaterialDefault()), scen
     mode_ = GetShaderLocation(material_.shader, "mode");
     contours_ = GetShaderLocation(material_.shader, "contours");
     road_mode_ = GetShaderLocation(material_.shader, "roadMode");
+    parcel_mode_ = GetShaderLocation(material_.shader, "parcelMode");
     range_ = GetShaderLocation(material_.shader, "elevations");
 }
 
@@ -131,7 +133,7 @@ TerrainScene::Part::~Part() {
     UnloadMesh(mesh);
 }
 
-bool TerrainScene::Part::upload(terrain::Section& data, roads::RoadMesh* road) {
+bool TerrainScene::Part::upload(terrain::Section& data, roads::RoadMesh* road, float* attributes) {
     // raylib selects indexed drawing by testing mesh.indices even with a VAO.
     indices = std::move(data.indices);
     mesh.vertexCount = static_cast<int>(data.positions.size() / 3);
@@ -139,6 +141,7 @@ bool TerrainScene::Part::upload(terrain::Section& data, roads::RoadMesh* road) {
     mesh.vertices = data.positions.data();
     mesh.normals = data.normals.data();
     mesh.indices = indices.data();
+    mesh.tangents = attributes;
     if (road) {
         mesh.colors = road->minor.data();
         mesh.tangents = road->bands.data();
@@ -155,6 +158,7 @@ bool TerrainScene::Part::upload(terrain::Section& data, roads::RoadMesh* road) {
     return mesh.vaoId && mesh.vboId && mesh.vboId[RL_DEFAULT_SHADER_ATTRIB_LOCATION_POSITION] &&
            mesh.vboId[RL_DEFAULT_SHADER_ATTRIB_LOCATION_NORMAL] &&
            mesh.vboId[RL_DEFAULT_SHADER_ATTRIB_LOCATION_INDICES] &&
+           (!attributes || mesh.vboId[RL_DEFAULT_SHADER_ATTRIB_LOCATION_TANGENT]) &&
            (!road || (mesh.vboId[RL_DEFAULT_SHADER_ATTRIB_LOCATION_COLOR] &&
                       mesh.vboId[RL_DEFAULT_SHADER_ATTRIB_LOCATION_TANGENT] &&
                       mesh.vboId[RL_DEFAULT_SHADER_ATTRIB_LOCATION_TEXCOORD] &&
@@ -172,16 +176,29 @@ bool TerrainScene::upload_original(const terrain::Field& field, std::vector<Part
 
 bool TerrainScene::compare() {
     if (!original_) return false;
-    if (comparison_.empty() && !upload_original(*original_, comparison_)) return false;
+    try {
+        if (comparison_.empty() && !upload_original(*original_, comparison_)) return false;
+    } catch (const std::exception& e) {
+        TraceLog(LOG_WARNING, "Comparison failed: %s", e.what());
+        return false;
+    }
     comparing_ = !comparing_;
     return true;
 }
 
 bool TerrainScene::toggle_primary() {
-    if (scene_ != Scene::streets || comparing_) return false;
+    if ((scene_ != Scene::streets && !parcel_scene()) || comparing_) return false;
     primary_only_ = !primary_only_;
     if (rebuild(seed_)) return true;
     primary_only_ = !primary_only_;
+    return false;
+}
+
+bool TerrainScene::toggle_parcels() {
+    if (!parcel_scene() || comparing_ || primary_only_) return false;
+    streets_only_ = !streets_only_;
+    if (rebuild(seed_)) return true;
+    streets_only_ = !streets_only_;
     return false;
 }
 
@@ -197,8 +214,9 @@ Observer TerrainScene::spawn() const {
     return Observer(field(), {{p.x, 0, p.y}, std::atan2(delta.x, -delta.y) * RAD2DEG, -10});
 }
 
-bool TerrainScene::rebuild(terrain::Seed seed) {
-    if (eye_ < 0 || mode_ < 0 || contours_ < 0 || range_ < 0 || road_mode_ < 0) return false;
+bool TerrainScene::rebuild(terrain::Seed seed) try {
+    if (eye_ < 0 || mode_ < 0 || contours_ < 0 || range_ < 0 || road_mode_ < 0 || parcel_mode_ < 0)
+        return false;
     const double start = GetTime();
     auto next = terrain::generate(seed);
     TerrainTimings timing;
@@ -216,7 +234,8 @@ bool TerrainScene::rebuild(terrain::Seed seed) {
         for (roads::Id i = 0; i < roads::places; ++i)
             if (network->anchors[i].node == roads::missing)
                 TraceLog(LOG_WARNING, "Unresolved destination: %s", roads::names[i]);
-        if (scene_ == Scene::streets && !primary_only_) local = streets::grow(next, network->graph, seed);
+        if ((scene_ == Scene::streets || parcel_scene()) && !primary_only_)
+            local = streets::grow(next, network->graph, seed);
         const double before = GetTime();
         surface = local ? roads::integrate(next, local->graph, terrain::coast, {}, local->stairs)
                         : roads::integrate(next, network->graph);
@@ -231,17 +250,25 @@ bool TerrainScene::rebuild(terrain::Seed seed) {
     timing.construction = (GetTime() - before) * 1000;
     std::vector<roads::RoadMesh> road_data;
     terrain::Section stair_data;
+    parcels::Meshes development;
     if (surface) {
         const double built = GetTime();
         road_data = roads::extract_roads(*surface, data);
         if (local) stair_data = streets::build_stairs(local->stairs);
+        if (parcel_scene() && local && !streets_only_) {
+            auto plan = parcels::develop(surface->field, *local, seed);
+            if (plan.sites.empty() || network->unresolved()) return false;
+            development = parcels::build_meshes(plan, data, road_data);
+            surface->field.develop(std::move(plan));
+        }
         original = std::move(next);
         next = std::move(surface->field);
         surface.reset();
         timing.road_mesh = (GetTime() - built) * 1000;
     }
     std::vector<Part> parts(data.size()), streets(road_data.size()),
-        steps(stair_data.indices.empty() ? 0 : 1), comparison;
+        steps(stair_data.indices.empty() ? 0 : 1), comparison, sites(development.terraces.size()),
+        proxies(development.proxies.size());
     int triangles = 0, road_triangles = 0;
     const double upload = GetTime();
     for (std::size_t i = 0; i < parts.size(); ++i) {
@@ -256,28 +283,95 @@ bool TerrainScene::rebuild(terrain::Seed seed) {
         if (!steps.front().upload(stair_data)) return false;
         road_triangles += steps.front().mesh.triangleCount;
     }
-    timing.upload = (GetTime() - upload) * 1000;
+    int proxy_triangles = 0;
+    const auto upload_batches = [](auto& batches, auto& targets, int& count) {
+        for (std::size_t i = 0; i < targets.size(); ++i) {
+            if (!targets[i].upload(batches[i].surface, nullptr, batches[i].material.data())) return false;
+            count += targets[i].mesh.triangleCount;
+        }
+        return true;
+    };
+    if (!upload_batches(development.terraces, sites, triangles) ||
+        !upload_batches(development.proxies, proxies, proxy_triangles))
+        return false;
+    const int components = network ? (local ? local->graph : network->graph).components() : 0;
     if (comparing_ && !upload_original(*original, comparison)) return false;
+    if (parcel_scene()) {
+        Texture2D mask{rlGetTextureIdDefault(), 1, 1, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
+        if (!development.mask.empty()) {
+            mask = LoadTextureFromImage({development.mask.data(), next.grid().nx, next.grid().nz, 1,
+                                         PIXELFORMAT_UNCOMPRESSED_R8G8B8A8});
+            if (!IsTextureValid(mask)) return false;
+            SetTextureFilter(mask, TEXTURE_FILTER_BILINEAR);
+        }
+        auto& current = material_.maps[MATERIAL_MAP_DIFFUSE].texture;
+        if (current.id != rlGetTextureIdDefault()) UnloadTexture(current);
+        current = mask;
+    }
+    timing.upload = (GetTime() - upload) * 1000;
     // Commit only a complete replacement. Local parts release the previous VAOs.
     meshes_.swap(parts);
     streets_.swap(streets);
     steps_.swap(steps);
-    stair_triangles_ = steps_.empty() ? 0 : steps_.front().mesh.triangleCount;
+    sites_.swap(sites);
+    proxies_.swap(proxies);
+    proxy_triangles_ = proxy_triangles;
     local_ = std::move(local);
     comparison_.swap(comparison);
     field_ = std::move(next);
     original_ = std::move(original);
     network_ = std::move(network);
-    components_ = network_ ? graph().components() : 0;
+    components_ = components;
     seed_ = seed;
     triangles_ = triangles + road_triangles;
     road_triangles_ = road_triangles;
     timing.total = (GetTime() - start) * 1000;
     timings_ = timing;
     return true;
+} catch (const std::exception& e) {
+    TraceLog(LOG_WARNING, "Scene generation failed: %s", e.what());
+    return false;
 }
 
 namespace {
+void draw_sites(const parcels::Plan& plan, const terrain::Field& field, ParcelMode mode) {
+    if (mode == ParcelMode::rejected) {
+        for (auto r : plan.rejected) {
+            auto p = r.position;
+            constexpr Color colors[]{ORANGE, RED, VIOLET, MAROON, LIME, YELLOW};
+            DrawSphereEx({p.x, field.ground(p.x, p.y) + .3f, p.y}, .83f, 4, 6,
+                         colors[static_cast<int>(r.reason)]);
+        }
+        return;
+    }
+    if (mode != ParcelMode::access && mode != ParcelMode::sites) return;
+    for (const auto& s : plan.sites) {
+        const auto up = [&](Vector2 p) { return Vector3{p.x, s.level + .065f, p.y}; };
+        if (mode == ParcelMode::sites) {
+            auto q = s.shape();
+            for (roads::Id i = 0; i < 4; i++)
+                DrawLine3D(up(q[i]), up(q[(i + 1) % 4]), WHITE);
+        } else {
+            auto f = s.footprint;
+            DrawTriangle3D(up(f[0]), up(f[2]), up(f[1]), {43, 52, 80, 255});
+            DrawTriangle3D(up(f[0]), up(f[3]), up(f[2]), {43, 52, 80, 255});
+            const Color tint = s.vehicle ? SKYBLUE : GOLD;
+            DrawCylinderEx(up(s.at(-s.width / 2, .45f)), up(s.at(s.width / 2, .45f)), .11f, .11f, 5, tint);
+            const auto v = [&](float d) {
+                auto p = s.at(s.gate.x, d);
+                return Vector3{p.x, field.ground(p.x, p.y) + .17f, p.y};
+            };
+            auto last = v(-s.clearance);
+            for (float z = -s.clearance; z < s.gate.run + .9f; z += .4f) {
+                auto next = v(z + .4f);
+                DrawCylinderEx(last, next, .2f, .2f, 5, tint);
+                last = next;
+            }
+            DrawSphereEx(last, .45f, 4, 6, WHITE);
+        }
+    }
+}
+
 void draw_paths(const roads::Network& network, const terrain::Field& field, const View& view, RoadMode mode) {
     if (mode != RoadMode::raw && mode != RoadMode::refined) return;
     const auto eye = view.position;
@@ -438,6 +532,8 @@ void TerrainScene::draw(const View& view, TerrainDisplay display) const {
     SetShaderValue(material_.shader, mode_, &mode, SHADER_UNIFORM_INT);
     SetShaderValue(material_.shader, contours_, &contours, SHADER_UNIFORM_INT);
     SetShaderValue(material_.shader, range_, &range, SHADER_UNIFORM_VEC2);
+    const int detail = field().development() ? static_cast<int>(display.parcel) : -1;
+    SetShaderValue(material_.shader, parcel_mode_, &detail, SHADER_UNIFORM_INT);
     const bool tinted = display.road == RoadMode::graph || display.road == RoadMode::classes;
     const int terrain_only = !comparing_ && network_ && tinted ? -2 : -1;
     SetShaderValue(material_.shader, road_mode_, &terrain_only, SHADER_UNIFORM_INT);
@@ -452,6 +548,16 @@ void TerrainScene::draw(const View& view, TerrainDisplay display) const {
             const int stairs = 20 + road;
             SetShaderValue(material_.shader, road_mode_, &stairs, SHADER_UNIFORM_INT);
             DrawMesh(steps_.front().mesh, material_, MatrixIdentity());
+        }
+        if (auto plan = field().development()) {
+            const int layer = 40;
+            SetShaderValue(material_.shader, road_mode_, &layer, SHADER_UNIFORM_INT);
+            for (auto& part : sites_)
+                DrawMesh(part.mesh, material_, MatrixIdentity());
+            if (display.proxies)
+                for (auto& part : proxies_)
+                    DrawMesh(part.mesh, material_, MatrixIdentity());
+            draw_sites(*plan, field(), display.parcel);
         }
         if (local_) draw_local(*local_, field(), display.road);
     }

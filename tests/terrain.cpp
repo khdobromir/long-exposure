@@ -223,12 +223,15 @@ int main() {
     const char* negative[]{"--seed", "-1"};
     const char* mixed[]{"--graybox", "--reference"};
     const char* unknown[]{"--seed", "42x"};
+    const char* parcels[]{"--parcels", "--seed", "42"};
+    const char* duplicate[]{"--parcels", "--streets"};
     const char* full[]{"--streets", "--seed", "42"};
     const char* streets[]{"--roads", "--seed", "42"};
     const char* conflict[]{"--roads", "--terrain"};
     const char* gray_seed[]{"--graybox", "--seed", "2"};
     const auto selected = parse_options(explicit_seed);
-    check(parse_options({})->scene == Scene::streets && parse_options(full)->scene == Scene::streets &&
+    check(parse_options({})->scene == Scene::parcels && parse_options(parcels)->scene == Scene::parcels &&
+              !parse_options(duplicate) && parse_options(full)->scene == Scene::streets &&
               parse_options(streets)->scene == Scene::roads && !parse_options(conflict) &&
               !parse_options(gray_seed) && selected && selected->scene == Scene::terrain &&
               selected->seed == 4294967295u && !parse_options(bad_seed) && !parse_options(negative) &&

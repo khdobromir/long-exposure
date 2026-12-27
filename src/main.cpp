@@ -48,6 +48,22 @@ void draw_legend(const TerrainScene& scene, TerrainDisplay display) {
         DrawRectangle(x, y + 11, 16, 16, swatch);
         DrawText(text, x + 24, y + 10, 18, ink);
     };
+    if (scene.field().development() && (display.parcel != ParcelMode::off || display.proxies)) {
+        constexpr const char* labels[]{
+            "Preview volumes    /    M  Hide",
+            "Blocks    /    Region colors    Navy  buffer    Green  reserves and views    Brown  steep",
+            "Sites    /    Amber  shops    Red  mixed    Blue  residential    Violet  hillside",
+            "Frontage and access    /    Blue  vehicle    Gold  walking    White  entry    Navy  footprint",
+            "Platform elevation    /    Blue  low    Yellow  high",
+            "Net earthwork    /    Blue  cut    Orange  fill    Dark  balanced",
+            "Wall exposure    /    Yellow  low    Red  2 m or higher",
+            "Rejected    /    Orange  space    Red  taken    Purple  access    Wine  relief    Lime  gap    "
+            "Yellow  bend"};
+        auto text = labels[static_cast<int>(display.parcel)];
+        DrawRectangle(14, y, MeasureText(text, 17) + 24, 38, {23, 33, 45, 218});
+        DrawText(text, 26, y + 10, 17, ink);
+        return;
+    }
     if (scene.streets() && (scene.comparing() || display.road != RoadMode::final)) {
         const auto bar = [&](int width) { DrawRectangle(14, y, width, 38, {23, 33, 45, 218}); };
         if (scene.comparing()) {
@@ -142,7 +158,12 @@ void draw_stats(const Pacing& pacing, const FrameHistory& frames, const Observer
     const auto& view = observer.view();
     constexpr Color ink{223, 233, 238, 255};
     const auto* streets = scene && !scene->comparing() ? scene->streets() : nullptr;
-    DrawRectangle(14, 14, 540, streets ? 298 : scene ? 212 : triangles ? 124 : 58, {23, 33, 45, 218});
+    DrawRectangle(14, 14, 540,
+                  streets     ? (scene->parcel_scene() ? 320 : 298)
+                  : scene     ? 212
+                  : triangles ? 124
+                              : 58,
+                  {23, 33, 45, 218});
     DrawText(TextFormat("%d FPS   %.2f ms   avg %.2f   p95 %.2f", GetFPS(), GetFrameTime() * 1000,
                         frames.average(), frames.p95()),
              26, 23, 17, ink);
@@ -168,7 +189,9 @@ void draw_stats(const Pacing& pacing, const FrameHistory& frames, const Observer
     const auto floor = scene->field().ground(view.position.x, view.position.z);
     const auto timing = scene->timings();
     DrawText(TextFormat("%s   Seed %u   %s%s%s",
-                        streets ? (scene->district() ? "Streets" : "Roads") : "Terrain",
+                        scene->field().development() ? "Parcels"
+                        : streets                    ? (scene->district() ? "Streets" : "Roads")
+                                                     : "Terrain",
                         static_cast<unsigned>(scene->seed()), modes[static_cast<int>(display.mode)],
                         display.contours ? " + lines" : "", display.features ? " + controls" : ""),
              26, 111, 17, ink);
@@ -201,8 +224,9 @@ void draw_stats(const Pacing& pacing, const FrameHistory& frames, const Observer
                                 counts[1], counts[2], scene->components(), streets->unresolved()),
                      26, 177, 17, streets->unresolved() ? GOLD : ink);
         }
-        DrawText(TextFormat("%d triangles   %d road + shoulder    %d batches", scene->triangles(),
-                            scene->road_triangles(), scene->sections()),
+        DrawText(TextFormat("%d triangles   %d road + shoulder    %d batches",
+                            scene->triangles(display.proxies), scene->road_triangles(),
+                            scene->sections(display.proxies)),
                  26, 199, 17, ink);
         DrawText(TextFormat("ms    Roads %.1f    Earthwork %.1f    Road mesh %.1f", planning,
                             timing.integration, timing.road_mesh),
@@ -218,6 +242,16 @@ void draw_stats(const Pacing& pacing, const FrameHistory& frames, const Observer
                                 100 * std::abs(near.grade), near.distance),
                      26, 265, 17, {255, 221, 143, 255});
         }
+        if (scene->parcel_scene()) {
+            auto plan = scene->field().development();
+            if (plan)
+                DrawText(TextFormat("%zu sites    %zu regions    B  Streets    L  Layers    M  Preview",
+                                    plan->sites.size(), plan->map.regions.size()),
+                         26, 309, 16, ink);
+            else
+                DrawText(scene->primary_only() ? "P  Return to district" : "B  Restore parcels", 26, 309, 16,
+                         ink);
+        }
         DrawText(scene->district()       ? "F9  Views    P  Primary roads    F10  Terrain"
                  : scene->primary_only() ? "F9  Views    P  Streets    F10  Terrain"
                                          : "F9  Road view      F10  Original terrain",
@@ -227,8 +261,8 @@ void draw_stats(const Pacing& pacing, const FrameHistory& frames, const Observer
     DrawText(TextFormat("%.0f x %.0f m   %d x %d samples   %.2f m/s", grid.half_x() * 2, grid.half_z() * 2,
                         grid.nx + 1, grid.nz + 1, observer.speed()),
              26, 155, 17, ink);
-    DrawText(TextFormat("%d triangles   %d sections", scene->triangles(), scene->sections()), 26, 177, 17,
-             ink);
+    DrawText(TextFormat("%d triangles   %d sections", scene->triangles(display.proxies), scene->sections()),
+             26, 177, 17, ink);
     DrawText(TextFormat("ms    Generate %.2f    Mesh %.2f    Upload %.2f", timing.generation,
                         timing.construction, timing.upload),
              26, 199, 17, ink);
@@ -238,7 +272,8 @@ void draw_stats(const Pacing& pacing, const FrameHistory& frames, const Observer
 int main(int argc, char** argv) {
     const auto options = parse_options({argv + 1, static_cast<std::size_t>(argc - 1)});
     if (!options) {
-        std::fputs("Usage: long-exposure [[--streets | --roads | --terrain] [--seed UINT32] | --graybox | "
+        std::fputs("Usage: long-exposure [[--parcels | --streets | --roads | --terrain] [--seed UINT32] | "
+                   "--graybox | "
                    "--reference]\n",
                    stderr);
         return EXIT_FAILURE;
@@ -252,7 +287,7 @@ int main(int argc, char** argv) {
     TerrainDisplay display;
     Observer observer;
     if (options->scene == Scene::terrain || options->scene == Scene::roads ||
-        options->scene == Scene::streets) {
+        options->scene == Scene::streets || options->scene == Scene::parcels) {
         if (!terrain_scene.emplace(options->scene).rebuild(options->seed)) return EXIT_FAILURE;
         observer = terrain_scene->spawn();
     } else if (options->scene == Scene::reference) {
@@ -309,12 +344,24 @@ int main(int argc, char** argv) {
             if (IsKeyPressed(KEY_F4)) display.contours = !display.contours;
             if (IsKeyPressed(KEY_F7)) display.features = !display.features;
             if (terrain_scene->streets()) {
-                if (IsKeyPressed(KEY_F9) && !terrain_scene->comparing())
+                if (terrain_scene->field().development()) {
+                    if (IsKeyPressed(KEY_L)) {
+                        display.road = RoadMode::final;
+                        display.parcel = static_cast<ParcelMode>((static_cast<int>(display.parcel) + 1) %
+                                                                 static_cast<int>(ParcelMode::count));
+                    }
+                    if (IsKeyPressed(KEY_M)) display.proxies = !display.proxies;
+                }
+                if (IsKeyPressed(KEY_F9) && !terrain_scene->comparing()) {
+                    display.parcel = ParcelMode::off;
                     display.road = static_cast<RoadMode>((static_cast<int>(display.road) + 1) %
                                                          static_cast<int>(terrain_scene->district()
                                                                               ? RoadMode::count
                                                                               : RoadMode::orientation));
-                if (IsKeyPressed(KEY_P) && terrain_scene->toggle_primary()) {
+                }
+                if ((IsKeyPressed(KEY_P) && terrain_scene->toggle_primary()) ||
+                    (IsKeyPressed(KEY_B) && terrain_scene->toggle_parcels())) {
+                    display.parcel = ParcelMode::off;
                     display.road = RoadMode::final;
                     observer.resettle(terrain_scene->field());
                 }

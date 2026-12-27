@@ -117,6 +117,38 @@ bool check_streets() {
            restored.z == saved.position.z;
 }
 
+bool check_parcels() {
+    TerrainScene scene(Scene::parcels);
+    if (!scene.rebuild(42) || !scene.field().development()) return false;
+    const auto& sites = scene.field().development()->sites;
+    const auto s = sites.front();
+    auto q = s.at(0, s.depth / 2);
+    auto sample = [&](TerrainDisplay display) {
+        BeginDrawing();
+        scene.draw({{q.x, s.level + 19, q.y}, 0, -89.99f, 46}, display);
+        Image frame = LoadImageFromScreen();
+        EndDrawing();
+        if (!IsImageValid(frame)) return Color{};
+        const auto color = GetImageColor(frame, frame.width / 2, frame.height / 2);
+        UnloadImage(frame);
+        return color;
+    };
+    auto plain = sample({});
+    if (!plain.a || ColorIsEqual(plain, sample({.proxies = true})) ||
+        ColorIsEqual(plain, sample({.parcel = ParcelMode::sites})))
+        return false;
+    if (!scene.compare() || scene.field().development() || scene.toggle_parcels() || !scene.compare())
+        return false;
+    if (!scene.toggle_parcels() || scene.field().development() || !scene.district()) return false;
+    if (!scene.toggle_parcels() || !scene.field().development() || !ColorIsEqual(plain, sample({})))
+        return false;
+    auto observer = Observer(scene.field(), {{q.x, 0, q.y}});
+    if (!scene.rebuild(43)) return false;
+    observer.resettle(scene.field());
+    auto v = observer.view().position;
+    return std::abs(v.y - scene.field().ground(v.x, v.z) - tuning::eye) < 0.0001f;
+}
+
 bool check_scene() {
     const ReferenceScene scene;
     if (!scene.valid()) return false;
@@ -140,7 +172,8 @@ int main() {
     SetConfigFlags(FLAG_WINDOW_HIDDEN);
     InitWindow(320, 180, "Long Exposure render test");
     if (!IsWindowReady()) return 1;
-    const bool success = check_scene() && check_city() && check_terrain() && check_roads() && check_streets();
+    const bool success = check_scene() && check_city() && check_terrain() && check_roads() &&
+                         check_streets() && check_parcels();
     CloseWindow();
     return success ? 0 : 1;
 }
