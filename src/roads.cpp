@@ -25,6 +25,45 @@ void measure(Edge& edge) {
     }
 }
 
+// Keep short, nearly level landings at junctions. Leave room for
+// interpolation error when the road crosses the terrain triangulation.
+void ease_junctions(Graph& graph, const terrain::Field& field, const Settings& settings) {
+    for (auto& edge : graph.edges) {
+        auto landing = [&](Id node) {
+            const auto& incident = graph.nodes[node].incident;
+            return incident.size() > 2 ||
+                   (incident.size() == 2 && graph.edges[incident[0]].kind != graph.edges[incident[1]].kind);
+        };
+        auto line = edge.line;
+        const float limit = edge.design.limit * 0.91f;
+        const float start = line.front().height, end = line.back().height;
+        if (std::abs(end - start) > limit * edge.length) continue;
+        float along = 0;
+        for (Id i = 1; i + 1 < line.size(); ++i) {
+            const auto a = line[i - 1];
+            const float run = Vector2Distance(line[i].xz, a.xz);
+            along += run;
+            const float left = edge.length - along;
+            float h = line[i].height;
+            const auto ease = [&](float ground, float distance) {
+                const float t = std::min(1.f, distance / 7);
+                return std::lerp(ground, h, t * t * (3 - 2 * t));
+            };
+            if (landing(edge.from)) h = ease(start, along);
+            if (landing(edge.to)) h = ease(end, left);
+            h = std::clamp(h, end - left * limit, end + left * limit);
+            line[i].height = std::clamp(h, a.height - run * limit, a.height + run * limit);
+        }
+        // Only heights changed. Retain the validated profile if a landing
+        // would require excessive excavation or fill.
+        const Request r{{line.front().xz}, {line.back().xz}, edge.design, {}, {}, edge.kind == Class::tram};
+        if (valid_path(line, field, r, settings)) {
+            edge.line = std::move(line);
+            measure(edge);
+        }
+    }
+}
+
 void visit(const Graph& graph, Id start, std::vector<bool>& seen) {
     std::vector<Id> stack{start};
     seen[start] = true;
@@ -317,6 +356,9 @@ Network generate(const terrain::Field& field, const terrain::Landscape& land, co
         return builder.sites(anchors[place].target, range, land.plain + relief * fraction);
     };
     const auto finish = [&]() {
+        const auto now = Clock::now();
+        ease_junctions(graph, field, settings);
+        result.ms.profile += elapsed(now);
         auto& time = result.ms;
         time.network = elapsed(start) - time.anchors - time.routing - time.profile - time.refinement;
         return std::move(result);

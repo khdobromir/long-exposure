@@ -1,0 +1,245 @@
+#include "road_surface.hpp"
+
+#include <raymath.h>
+
+#include <algorithm>
+#include <cmath>
+#include <utility>
+
+namespace roads {
+namespace {
+struct Projection {
+    float distance2{blocked}, height{}, station{}, lateral{}, grade{};
+};
+
+struct Blend {
+    float sum{}, weight{}, influence{}, nearest{blocked};
+};
+
+float smooth(float x) {
+    x = std::clamp(x, 0.f, 1.f);
+    return x * x * (3 - 2 * x);
+}
+
+// Rasterize only the expanded bounds of individual chords. Each street gets
+// a single vote per terrain sample, regardless of curvature or sample density.
+void project(const Edge& edge, terrain::Grid grid, float reach, std::span<Projection> map,
+             std::vector<Id>& touched) {
+    float station = 0;
+    for (Id k = 1; k < edge.line.size(); ++k) {
+        const auto a = edge.line[k - 1], b = edge.line[k];
+        const auto step = b.xz - a.xz;
+        const float run = Vector2Length(step);
+        const auto unit = step / run;
+        const auto bounds = [&](float u, float v, float extent, int cells) {
+            const int lo = static_cast<int>(std::ceil((std::min(u, v) + extent - reach) / grid.spacing));
+            const int hi = static_cast<int>(std::floor((std::max(u, v) + extent + reach) / grid.spacing));
+            return std::pair{std::max(0, lo), std::min(cells, hi)};
+        };
+        const auto [left, right] = bounds(a.xz.x, b.xz.x, grid.half_x(), grid.nx);
+        const auto [top, bottom] = bounds(a.xz.y, b.xz.y, grid.half_z(), grid.nz);
+        for (int j = top; j <= bottom; ++j)
+            for (int i = left; i <= right; ++i) {
+                const Vector2 p{static_cast<float>(i) * grid.spacing - grid.half_x(),
+                                static_cast<float>(j) * grid.spacing - grid.half_z()};
+                const float along = std::clamp(Vector2DotProduct(p - a.xz, unit), 0.f, run);
+                const auto offset = p - (a.xz + unit * along);
+                const float dist = Vector2LengthSqr(offset);
+                if (dist >= reach * reach) continue;
+                const auto index = static_cast<Id>(j * (grid.nx + 1) + i);
+                auto& hit = map[index];
+                if (dist >= hit.distance2) continue;
+                if (hit.distance2 == blocked) touched.push_back(index);
+                hit = {dist, std::lerp(a.height, b.height, along / run), station + along,
+                       unit.x * offset.y - unit.y * offset.x, std::abs(b.height - a.height) / run};
+            }
+        station += run;
+    }
+}
+// A bend's inner edge climbs faster than its centre. Triangulation
+// can transfer that slope onto the centreline. Project each crossed
+// triangle's heights onto the permitted directional-grade interval.
+int limit_grades(const terrain::Field& original, const Graph& graph, std::span<float> heights, float foot,
+                 float max_cut) {
+    const auto grid = original.grid();
+    struct Constraint {
+        Id a, b, c;
+        Vector2 direction;
+        float rise;
+    };
+    std::vector<Constraint> constraints;
+    const auto position = [&](Vector2 p) {
+        return Vector2{p.x + grid.half_x(), p.y + grid.half_z()} / grid.spacing;
+    };
+    std::vector<float> cuts;
+    for (const auto& edge : graph.edges)
+        for (Id i = 1; i < edge.line.size(); ++i) {
+            const auto p = position(edge.line[i - 1].xz), q = position(edge.line[i].xz);
+            const auto direction = Vector2Normalize(q - p);
+            // Split at grid lines and the NE-SW diagonals, in cell units.
+            cuts = {0, 1};
+            const auto split = [&](float x, float y) {
+                for (float s = std::floor(std::min(x, y)) + 1; s < std::max(x, y); s += 1)
+                    cuts.push_back((s - x) / (y - x));
+            };
+            split(p.x, q.x);
+            split(p.y, q.y);
+            split(p.x + p.y, q.x + q.y);
+            std::ranges::sort(cuts);
+            for (Id k = 1; k < cuts.size(); ++k) {
+                if (cuts[k] == cuts[k - 1]) continue;
+                const auto t = Vector2Lerp(p, q, (cuts[k - 1] + cuts[k]) / 2);
+                const int x = std::clamp(static_cast<int>(t.x), 0, grid.nx - 1);
+                const int z = std::clamp(static_cast<int>(t.y), 0, grid.nz - 1);
+                const auto a = static_cast<Id>(z * (grid.nx + 1) + x), c = a + static_cast<Id>(grid.nx + 1);
+                const float rise = edge.design.limit * grid.spacing * 0.99f;
+                if (t.x - static_cast<float>(x) + t.y - static_cast<float>(z) <= 1)
+                    constraints.push_back({a, a + 1, c, direction, rise});
+                else
+                    constraints.push_back({c + 1, c, a + 1, direction, rise});
+            }
+        }
+    const auto constrain = [&](Id index, float value) {
+        const int row = static_cast<int>(index) / (grid.nx + 1);
+        const float h = original.vertex(static_cast<int>(index) % (grid.nx + 1), row);
+        if (static_cast<float>(row) * grid.spacing - grid.half_z() <= foot) return h;
+        return std::clamp(value, h - max_cut, h + max_cut);
+    };
+    for (int pass = 0; pass < 40; ++pass) {
+        float excess = 0;
+        for (auto [i, j, k, d, rise] : constraints) {
+            auto& a = heights[i];
+            auto& b = heights[j];
+            auto& c = heights[k];
+            const float actual = (b - a) * d.x + (c - a) * d.y;
+            const float error = actual - std::clamp(actual, -rise, rise);
+            if (error == 0) continue;
+            excess = std::max(excess, std::abs(error));
+            const float sum = d.x + d.y;
+            const float scale = error / (1 + sum * sum);
+            a = constrain(i, a + scale * sum);
+            b = constrain(j, b - scale * d.x);
+            c = constrain(k, c - scale * d.y);
+        }
+        if (excess < 0.00005f) break;
+    }
+    int violations = 0;
+    for (auto [i, j, k, d, rise] : constraints) {
+        const float actual = (heights[j] - heights[i]) * d.x + (heights[k] - heights[i]) * d.y;
+        if (std::abs(actual) * 0.99f > rise) ++violations;
+    }
+    return violations;
+}
+} // namespace
+
+Surface integrate(const terrain::Field& original, const Graph& graph, const terrain::Landscape& land,
+                  const Settings& settings) {
+    const auto grid = original.grid();
+    const auto size = grid.count();
+    std::vector<Projection> samples(size);
+    std::vector<Blend> blends(size);
+    std::vector<Pavement> pavement(size);
+    std::vector<Id> touched;
+    for (const auto& edge : graph.edges) {
+        const float half = edge.design.width / 2;
+        const float reach = half + settings.shoulder;
+        const Id kind = static_cast<Id>(edge.kind);
+        project(edge, grid, reach, samples, touched);
+        for (Id index : touched) {
+            const auto hit = std::exchange(samples[index], Projection{});
+            const float distance = std::sqrt(hit.distance2);
+            const float inset = half - distance;
+            auto& blend = blends[index];
+            auto& finish = pavement[index];
+            if (inset > finish.inset[kind]) {
+                finish.inset[kind] = inset;
+                if (edge.kind == Class::collector) {
+                    finish.lateral = hit.lateral;
+                    finish.station = hit.station;
+                    finish.marking = std::min(hit.station, edge.length - hit.station);
+                }
+            }
+            if (distance < blend.nearest) {
+                blend.nearest = distance;
+                finish.grade = hit.grade;
+            }
+            const float influence = smooth((reach - distance) / settings.shoulder);
+            const float scale = 1 + hit.distance2;
+            const float weight = influence / (scale * scale);
+            blend.sum += weight * hit.height;
+            blend.weight += weight;
+            blend.influence = std::max(blend.influence, influence);
+        }
+        touched.clear();
+    }
+    std::vector<float> heights(size);
+    for (int j = 0; j <= grid.nz; ++j) {
+        const float z = static_cast<float>(j) * grid.spacing - grid.half_z();
+        for (int i = 0; i <= grid.nx; ++i) {
+            const auto index = static_cast<Id>(j * (grid.nx + 1) + i);
+            const float h = original.vertex(i, j);
+            heights[index] = h;
+            const auto blend = blends[index];
+            if (blend.weight == 0 || z <= land.foot) continue;
+            const float target = blend.sum / blend.weight;
+            const float limit = settings.routing.max_cut;
+            const float change = std::clamp((target - h) * blend.influence, -limit, limit);
+            heights[index] = h + change;
+        }
+    }
+    const int violations = limit_grades(original, graph, heights, land.foot, settings.routing.max_cut);
+    for (int j = 0; j <= grid.nz; ++j)
+        for (int i = 0; i <= grid.nx; ++i) {
+            const auto index = static_cast<Id>(j * (grid.nx + 1) + i);
+            pavement[index].change = heights[index] - original.vertex(i, j);
+        }
+    return {terrain::Field(grid, std::move(heights)), std::move(pavement), violations};
+}
+
+std::vector<RoadMesh> extract_roads(const Surface& surface, std::span<terrain::Section> sections) {
+    const auto grid = surface.field.grid();
+    std::vector<RoadMesh> meshes;
+    for (auto& section : sections) {
+        const Id count = section.positions.size() / 3;
+        std::vector<Id> samples(count), remap(count, missing);
+        std::vector<bool> touched(count);
+        for (Id i = 0; i < count; ++i) {
+            const auto x = std::lround((section.positions[i * 3] + grid.half_x()) / grid.spacing);
+            const auto z = std::lround((section.positions[i * 3 + 2] + grid.half_z()) / grid.spacing);
+            samples[i] = static_cast<Id>(z * (grid.nx + 1) + x);
+            const auto& finish = surface.pavement[samples[i]];
+            touched[i] = finish.change != 0 || std::ranges::max(finish.inset) >= -grid.spacing;
+        }
+        RoadMesh mesh;
+        auto& road = mesh.surface;
+        auto& indices = section.indices;
+        Id kept = 0;
+        for (Id i = 0; i < indices.size(); i += 3) {
+            if (!touched[indices[i]] && !touched[indices[i + 1]] && !touched[indices[i + 2]]) {
+                for (Id j = 0; j < 3; ++j)
+                    indices[kept++] = indices[i + j];
+                continue;
+            }
+            for (Id j = 0; j < 3; ++j) {
+                const Id vertex = indices[i + j];
+                if (remap[vertex] == missing) {
+                    remap[vertex] = road.positions.size() / 3;
+                    for (Id k = 0; k < 3; ++k) {
+                        road.positions.push_back(section.positions[3 * vertex + k]);
+                        road.normals.push_back(section.normals[3 * vertex + k]);
+                    }
+                    const auto& p = surface.pavement[samples[vertex]];
+                    mesh.bands.insert(mesh.bands.end(), p.inset.begin(), p.inset.end());
+                    mesh.bands.push_back(p.grade);
+                    mesh.paint.insert(mesh.paint.end(), {p.lateral, p.station});
+                    mesh.grading.insert(mesh.grading.end(), {p.change, p.marking});
+                }
+                road.indices.push_back(static_cast<unsigned short>(remap[vertex]));
+            }
+        }
+        indices.resize(kept);
+        if (!road.indices.empty()) meshes.push_back(std::move(mesh));
+    }
+    return meshes;
+}
+} // namespace roads
