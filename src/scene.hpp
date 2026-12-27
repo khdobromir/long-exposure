@@ -66,6 +66,7 @@ public:
     [[nodiscard]] const terrain::Field& field() const { return comparing_ ? *original_ : *field_; }
     [[nodiscard]] const roads::Network* streets() const { return network_ ? &*network_ : nullptr; }
     [[nodiscard]] int road_triangles() const { return road_triangles_; }
+    [[nodiscard]] int components() const { return components_; }
     [[nodiscard]] bool comparing() const { return comparing_; }
     [[nodiscard]] bool compare();
     [[nodiscard]] Observer spawn() const;
@@ -96,6 +97,6 @@ private:
     std::optional<roads::Network> network_;
     std::vector<Part> meshes_, streets_, comparison_;
     terrain::Seed seed_{};
-    int triangles_{}, road_triangles_{};
+    int triangles_{}, road_triangles_{}, components_{};
     TerrainTimings timings_;
 };

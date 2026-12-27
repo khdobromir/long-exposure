@@ -180,8 +180,9 @@ Observer TerrainScene::spawn() const {
     const auto& graph = network_->graph;
     const auto& node = graph.nodes[network_->anchors[roads::overlook].node];
     const auto& line = graph.edges[node.incident.front()].line;
-    const auto p = line[line.size() / 6].xz;
-    const auto delta = line[std::min(line.size() - 1, line.size() / 6 + 14)].xz - p;
+    const auto at = line.size() / 4;
+    const auto p = line[at].xz;
+    const auto delta = line[std::min(line.size() - 1, at + 14)].xz - p;
     return Observer(field(), {{p.x, 0, p.y}, std::atan2(delta.x, -delta.y) * RAD2DEG, -10});
 }
 
@@ -243,6 +244,7 @@ bool TerrainScene::rebuild(terrain::Seed seed) {
     field_ = std::move(next);
     original_ = std::move(original);
     network_ = std::move(network);
+    components_ = network_ ? network_->graph.components() : 0;
     seed_ = seed;
     triangles_ = triangles + road_triangles;
     road_triangles_ = road_triangles;
@@ -252,6 +254,78 @@ bool TerrainScene::rebuild(terrain::Seed seed) {
 }
 
 namespace {
+void draw_paths(const roads::Network& network, const terrain::Field& field, const View& view, RoadMode mode) {
+    if (mode != RoadMode::raw && mode != RoadMode::refined) return;
+    const auto eye = view.position;
+    const float altitude = eye.y - field.sample(eye.x, eye.z).height;
+    const float size = std::clamp(altitude * 0.003f, 0.07f, 0.65f);
+    const auto point = [&](Vector2 p) { return Vector3{p.x, field.sample(p.x, p.y).height + 0.12f, p.y}; };
+    const auto stroke = [&](Vector2 a, Vector2 b, Color color) {
+        DrawCylinderEx(point(a), point(b), size, size, 5, color);
+    };
+    if (mode == RoadMode::raw) {
+        for (const auto& route : network.links) {
+            for (roads::Id k = 0; k < route.raw.size(); ++k) {
+                const auto p = route.raw[k];
+                DrawSphereEx(point(p), size * 2.3f, 4, 6, {255, 235, 169, 255});
+                if (!k) continue;
+                // Drape long primitives so the ground cannot hide a chord.
+                const auto a = route.raw[k - 1];
+                const int steps = static_cast<int>(std::ceil(Vector2Distance(a, p) / 2));
+                auto previous = a;
+                for (int i = 1; i <= steps; ++i) {
+                    const auto q = Vector2Lerp(a, p, static_cast<float>(i) / static_cast<float>(steps));
+                    stroke(previous, q, {255, 135, 69, 255});
+                    previous = q;
+                }
+            }
+        }
+    } else if (mode == RoadMode::refined) {
+        for (const auto& e : network.graph.edges)
+            for (roads::Id i = 1; i < e.line.size(); ++i)
+                stroke(e.line[i - 1].xz, e.line[i].xz, {107, 248, 219, 255});
+    }
+}
+
+// Screen-size markers stay readable even from the far side of the district.
+void draw_nodes(const roads::Network& network, Camera3D camera, RoadMode mode) {
+    constexpr Color dark{25, 36, 49, 255}, amber{255, 201, 97, 255};
+    const auto marker = [&](roads::Point site, std::size_t degree, const char* name) {
+        const Vector3 p{site.xz.x, site.height + 0.3f, site.xz.y};
+        if (Vector3DotProduct(p - camera.position, camera.target - camera.position) < 0.2f) return;
+        const auto screen = GetWorldToScreen(p, camera);
+        if (screen.x < 0 || screen.y < 0 || screen.x > static_cast<float>(GetScreenWidth()) ||
+            screen.y > static_cast<float>(GetScreenHeight()))
+            return;
+        const int x = static_cast<int>(screen.x), y = static_cast<int>(screen.y);
+        if (name) {
+            const int w = MeasureText(name, 18);
+            const int left = std::clamp(x - w / 2 - 9, 0, std::max(0, GetScreenWidth() - w - 18));
+            const int top = y > 52 ? y - 47 : y + 16;
+            DrawRectangle(left, top, w + 18, 28, Fade(dark, 0.94f));
+            DrawText(name, left + 9, top + 5, 18, amber);
+            DrawPoly(screen, 4, 11, 0, dark);
+            DrawPoly(screen, 4, 7, 0, amber);
+        } else if (degree == 1) {
+            DrawRectangle(x - 8, y - 8, 16, 16, dark);
+            DrawRectangle(x - 5, y - 5, 10, 10, WHITE);
+        } else {
+            const int size = degree > 2 ? 10 : 7;
+            DrawCircle(x, y, static_cast<float>(size), dark);
+            DrawCircle(x, y, static_cast<float>(size - 3), degree > 2 ? WHITE : amber);
+            if (degree > 2) DrawCircle(x, y, 3, dark);
+        }
+    };
+    if (mode == RoadMode::graph)
+        for (const auto& node : network.graph.nodes)
+            marker(node.site, node.incident.size(), nullptr);
+    if (mode == RoadMode::anchors)
+        for (roads::Id i = 0; i < roads::places; ++i) {
+            const auto id = network.anchors[i].node;
+            if (id != roads::missing) marker(network.graph.nodes[id].site, 0, roads::names[i]);
+        }
+}
+
 void draw_features(const terrain::Field& field) {
     const auto grid = field.grid();
     const auto point = [&](float x, float z) { return Vector3{x, field.sample(x, z).height + 0.20f, z}; };
@@ -308,5 +382,7 @@ void TerrainScene::draw(const View& view, TerrainDisplay display) const {
             DrawMesh(part.mesh, material_, MatrixIdentity());
     }
     if (display.features) draw_features(field());
+    if (network_ && !comparing_) draw_paths(*network_, field(), view, display.road);
     EndMode3D();
+    if (network_ && !comparing_) draw_nodes(*network_, camera, display.road);
 }

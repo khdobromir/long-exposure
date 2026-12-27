@@ -48,6 +48,46 @@ void draw_legend(const TerrainScene& scene, TerrainDisplay display) {
         DrawRectangle(x, y + 11, 16, 16, swatch);
         DrawText(text, x + 24, y + 10, 18, ink);
     };
+    if (scene.streets() && (scene.comparing() || display.road != RoadMode::final)) {
+        const auto bar = [&](int width) { DrawRectangle(14, y, width, 38, {23, 33, 45, 218}); };
+        if (scene.comparing()) {
+            bar(344);
+            DrawText("Original terrain   /   F10  Restore roads", 26, y + 10, 18, ink);
+        } else if (display.road == RoadMode::grade) {
+            bar(572);
+            DrawText("Road grade", 26, y + 10, 18, ink);
+            item(156, {59, 222, 140, 255}, "<5%");
+            item(246, {255, 219, 59, 255}, "5-8%");
+            item(348, {255, 125, 36, 255}, "8-12%");
+            item(466, {245, 41, 59, 255}, ">12%");
+        } else if (display.road == RoadMode::earthwork) {
+            bar(460);
+            item(26, {36, 153, 255, 255}, "Cut 1 m+");
+            item(163, {59, 70, 80, 255}, "Unchanged");
+            item(326, {255, 120, 36, 255}, "Fill 1 m+");
+        } else if (display.road == RoadMode::classes || display.road == RoadMode::graph) {
+            bar(402);
+            item(26, {255, 173, 46, 255}, "Tram");
+            item(116, {33, 222, 250, 255}, "Collector");
+            item(248, {255, 125, 163, 255}, "Residential");
+            if (display.road == RoadMode::graph) {
+                y -= 42;
+                bar(402);
+                DrawCircle(34, y + 19, 8, WHITE);
+                DrawCircle(34, y + 19, 4, {23, 33, 45, 255});
+                DrawText("Junction", 50, y + 10, 18, ink);
+                item(156, WHITE, "End");
+                DrawCircle(258, y + 19, 6, {255, 201, 97, 255});
+                DrawText("Via", 275, y + 10, 18, ink);
+            }
+        } else {
+            bar(316);
+            if (display.road == RoadMode::anchors) item(26, {255, 201, 97, 255}, "Geographical anchors");
+            if (display.road == RoadMode::raw) item(26, {255, 135, 69, 255}, "Search path and samples");
+            if (display.road == RoadMode::refined) item(26, {107, 248, 219, 255}, "Refined centrelines");
+        }
+        y -= 42;
+    }
     if (display.features) {
         DrawRectangle(14, y, 450, 38, {23, 33, 45, 218});
         item(26, {255, 175, 69, 255}, "Ridge");
@@ -55,6 +95,7 @@ void draw_legend(const TerrainScene& scene, TerrainDisplay display) {
         item(266, {255, 240, 174, 255}, "Protected");
         y -= 42;
     }
+    if (!scene.comparing() && display.road == RoadMode::earthwork) return;
     if (display.mode == TerrainMode::slope) {
         DrawRectangle(14, y, 450, 38, {23, 33, 45, 218});
         item(26, {51, 117, 140, 255}, "<5%");
@@ -73,7 +114,8 @@ void draw_stats(const Pacing& pacing, const FrameHistory& frames, const Observer
                 const TerrainScene* scene, TerrainDisplay display) {
     const auto& view = observer.view();
     constexpr Color ink{223, 233, 238, 255};
-    DrawRectangle(14, 14, 540, scene ? 212 : triangles ? 124 : 58, {23, 33, 45, 218});
+    const auto* streets = scene && !scene->comparing() ? scene->streets() : nullptr;
+    DrawRectangle(14, 14, 540, streets ? 298 : scene ? 212 : triangles ? 124 : 58, {23, 33, 45, 218});
     DrawText(TextFormat("%d FPS   %.2f ms   avg %.2f   p95 %.2f", GetFPS(), GetFrameTime() * 1000,
                         frames.average(), frames.p95()),
              26, 23, 17, ink);
@@ -97,14 +139,48 @@ void draw_stats(const Pacing& pacing, const FrameHistory& frames, const Observer
     const auto grid = scene->field().grid();
     const auto ground = scene->field().sample(view.position.x, view.position.z);
     const auto timing = scene->timings();
-    DrawText(TextFormat("Terrain   Seed %u   %s%s%s", static_cast<unsigned>(scene->seed()),
-                        modes[static_cast<int>(display.mode)], display.contours ? " + lines" : "",
-                        display.features ? " + controls" : ""),
+    DrawText(TextFormat("%s   Seed %u   %s%s%s", streets ? "Roads" : "Terrain",
+                        static_cast<unsigned>(scene->seed()), modes[static_cast<int>(display.mode)],
+                        display.contours ? " + lines" : "", display.features ? " + controls" : ""),
              26, 111, 17, ink);
     DrawText(TextFormat("Ground %.2f m   AGL %.2f m   %.1f%% (%.1f deg)", ground.height,
                         view.position.y - ground.height, ground.grade() * 100,
                         std::atan(ground.grade()) * RAD2DEG),
              26, 133, 17, ink);
+    if (streets) {
+        const auto& g = streets->graph;
+        const auto ms = streets->ms;
+        const double planning = ms.routing + ms.anchors + ms.profile + ms.refinement + ms.network;
+        constexpr const char* classes[]{"Tram", "Collector", "Residential"};
+        std::array<int, 3> counts{};
+        for (const auto& edge : g.edges)
+            ++counts[static_cast<std::size_t>(edge.kind)];
+        DrawText(TextFormat("%.2f m/s    %zu nodes    %zu edges    %.0f m    loops %d", observer.speed(),
+                            g.nodes.size(), g.edges.size(), g.length(), streets->loops),
+                 26, 155, 17, ink);
+        DrawText(TextFormat("T/C/R   %d / %d / %d    components %d    unresolved %d", counts[0], counts[1],
+                            counts[2], scene->components(), streets->unresolved()),
+                 26, 177, 17, streets->unresolved() ? GOLD : ink);
+        DrawText(TextFormat("%d triangles   %d road + shoulder    %d batches", scene->triangles(),
+                            scene->road_triangles(), scene->sections()),
+                 26, 199, 17, ink);
+        DrawText(TextFormat("ms    Roads %.1f    Earthwork %.1f    Road mesh %.1f", planning,
+                            timing.integration, timing.road_mesh),
+                 26, 221, 17, ink);
+        DrawText(TextFormat("ms    Terrain %.1f    Mesh %.1f    Upload %.1f    All %.1f", timing.generation,
+                            timing.construction, timing.upload, timing.total),
+                 26, 243, 17, ink);
+        const auto near = roads::nearest(g, {view.position.x, view.position.z});
+        if (near.edge != roads::missing) {
+            const auto& road = g.edges[near.edge];
+            DrawText(TextFormat("%s   %.1f m wide    %.1f%% grade    %.1f m to axis",
+                                classes[static_cast<std::size_t>(road.kind)], road.design.width,
+                                100 * std::abs(near.grade), near.distance),
+                     26, 265, 17, {255, 221, 143, 255});
+        }
+        DrawText("F9  Road view      F10  Original terrain", 26, 287, 17, ink);
+        return;
+    }
     DrawText(TextFormat("%.0f x %.0f m   %d x %d samples   %.2f m/s", grid.half_x() * 2, grid.half_z() * 2,
                         grid.nx + 1, grid.nz + 1, observer.speed()),
              26, 155, 17, ink);
