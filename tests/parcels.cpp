@@ -92,6 +92,31 @@ void corner_collision() {
     check(near.view().position.x < 3.35f, "new wall clearance");
 }
 
+void oblique_slide() {
+    terrain::Grid grid{32, 32};
+    terrain::Field field(grid, std::vector<float>(grid.count()));
+    Plan plan;
+    plan.map.grid = grid;
+    Site s{};
+    s.tangent = Vector2Normalize({1, 1});
+    s.inward = {-s.tangent.y, s.tangent.x};
+    s.width = 12;
+    s.depth = 9;
+    s.level = 1.5f;
+    s.gate = {0, 0, 3, 1.3f, 9};
+    plan.sites.push_back(s);
+    plan.bins.resize(16, {0});
+    build_walls(plan, field);
+    field.develop(std::move(plan));
+    const auto p = s.at(6, 1);
+    Observer player(field, {{p.x, 0, p.y}, -90});
+    for (int i = 0; i < 60; ++i)
+        player.update({.forward = true}, 1.f / 60, true, {}, &field);
+    auto v = player.view().position;
+    auto q = s.local({v.x, v.z});
+    check(q.x > 5.92f && q.y > 2, "oblique sliding speed");
+}
+
 void walk(terrain::Field& field, Plan p) {
     field.develop(std::move(p));
     const auto& plan = *field.development();
@@ -167,6 +192,8 @@ void check_district() {
                   "unique and separate");
         }
     }
+    check(std::ranges::any_of(p.sites, [](const auto& s) { return s.garden.has_value(); }),
+          "concave rear gardens");
     auto sections = terrain::build_sections(field);
     auto road = roads::extract_roads(surface, sections);
     const auto mesh = build_meshes(p, sections, road);
@@ -186,5 +213,6 @@ void check_district() {
 int main() {
     geometry();
     corner_collision();
+    oblique_slide();
     check_district();
 }

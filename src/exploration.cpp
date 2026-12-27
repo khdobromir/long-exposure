@@ -223,6 +223,19 @@ void Observer::update(Input input, float seconds, bool active, std::span<const B
         } else
             move(view_.position, delta, aerial_, obstacles);
         const auto actual = view_.position - start;
+        if (field && field->development() && !aerial_) {
+            // Preserve velocity along oblique walls when both world axes are clipped.
+            const Vector3 blocked{delta.x - actual.x, 0, delta.z - actual.z};
+            const float length2 = Vector3LengthSqr(blocked);
+            if (length2 > 1e-8f && actual.x * actual.x + actual.z * actual.z < 1e-8f) {
+                view_.position = start;
+                velocity_ = {};
+                return;
+            }
+            if (length2 > 1e-8f)
+                velocity_ -= blocked * (std::max(0.f, Vector3DotProduct(velocity_, blocked)) / length2);
+            return;
+        }
         for (auto axis : {&Vector3::x, &Vector3::y, &Vector3::z}) {
             if (std::abs(delta.*axis - actual.*axis) > 0.0001f) velocity_.*axis = 0;
         }
