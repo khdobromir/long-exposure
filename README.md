@@ -1,7 +1,7 @@
 # Long Exposure
 
 > [!NOTE]
-> You can walk or fly through a procedural hillside district with local streets, footpaths and stairways. Photography and the living city are still in development.
+> You can walk or fly through a procedural hillside district with streets, stairways and terraced plots. Photography and the living city are still in development.
 
 Long Exposure is a first-person photography game set in a fictional contemporary Japanese coastal city. Narrow lanes wind up from a busy commercial waterfront into quiet hillside neighborhoods. A familiar street may look a little different when you return.
 
@@ -9,7 +9,7 @@ The aim is to reward observation. Find a frame between rooftops, wait for the li
 
 ## Exploring the prototype
 
-The procedural district spans 400 × 400 metres. Start below the western overlook, follow the residential road down to the valley and climb toward the eastern spur. The tram avenue crosses the lower plain. Press P to see which streets belong to the primary network, or F10 to see the terrain before construction.
+The procedural district spans 400 × 400 metres. Start below the western overlook, follow the residential road down to the valley and climb toward the eastern spur. The tram avenue crosses the lower plain. Walk through the openings in the retaining walls to reach individual sites. Press M for a preview of the space a building could occupy. These plain volumes have no collision. Use B to remove development, P to see primary roads and F10 to see the terrain before construction.
 
 For a long descent on seed 42, follow the western road downhill to the local street near (−112, 56). Follow it east to (−92, 42) and take the concrete path toward the valley. The staircase drops about 14 m in seven flights. F3 shows your coordinates in X, Y, Z order. The pairs here give X and Z in metres.
 
@@ -33,6 +33,7 @@ cmake --preset debug
 cmake --build --preset debug
 ctest --preset debug
 ./build/debug/long-exposure
+./build/debug/long-exposure --parcels --seed 305
 ./build/debug/long-exposure --streets --seed 42
 ./build/debug/long-exposure --roads
 ./build/debug/long-exposure --roads --seed 61
@@ -42,7 +43,7 @@ ctest --preset debug
 ./build/debug/long-exposure --reference
 ```
 
-Choose one scene per launch. The complete network is the default (`--streets`). Use `--roads` for primary roads alone or `--terrain` for the original landscape. All three procedural scenes accept an optional decimal `--seed` from 0 to 4294967295 (default 42).
+Choose one scene per launch. The default is `--parcels`. Use `--streets` for the complete network without plots, `--roads` for primary roads alone or `--terrain` for the original landscape. All four procedural scenes accept an optional decimal `--seed` from 0 to 4294967295 (default 42).
 
 Substitute `release`, `relwithdebinfo` or `sanitized` for `debug` throughout. The last preset builds Debug with AddressSanitizer and UndefinedBehaviorSanitizer for project code (GCC/Clang, supported runtimes required). Each preset uses Ninja and writes `compile_commands.json` under `build/<preset>/`. For a separate Clang build on Linux:
 
@@ -73,15 +74,18 @@ Windows is a secondary, unverified target. Use the same Ninja presets in a C++26
 | F7 | Procedural scenes. Toggle ridge, valley and protected region markers |
 | F8 | Toggle uncapped diagnostics for at most 10 seconds, with VSync requested off and stats visible |
 | F9 | Cycle road views through classes, graph, anchors, primary search and refinement, grades and cut/fill. The full network adds orientation, development depth, pedestrian links, landings and savings |
-| P | In `--streets`, switch between full and primary networks at the same seed. Resets F9 and keeps the viewpoint above the active surface |
-| F10 | In either network, compare with the original terrain, including walking contact. F9 and P pause during comparison |
+| L | With parcels active, cycle regions, site types and boundaries, access and footprints, elevation, net cut/fill, walls, rejected proposals and off. L and F9 clear each other |
+| M | Toggle diagnostic volumes on the candidate footprints, initially hidden |
+| B | In `--parcels`, switch between plots and the same streets without development |
+| P | In `--parcels` or `--streets`, compare primary roads and restore the previous district. B pauses on primary roads. P and B reset L and F9 |
+| F10 | In any network, compare with original terrain. B, P, F9, L and M pause until restored |
 | F11 | Switch between windowed and fullscreen |
 | V | Toggle requested VSync outside benchmark mode (on initially); the normal cap remains active |
 | Esc or close window | Quit |
 
 The resizable window requests 1280×720. The normal focused limit is 60 FPS. Losing focus releases capture, clears movement, pauses updates, ends benchmarking and lowers the limit to 10 FPS. Settings do not persist. Procedural scene hotkeys require active capture. Reference mode uses only the diagnostics, window and quit controls.
 
-One unit is one metre. +Y is up, +X local east, −Z local north (downhill toward the channel, geographically south). Walking uses a 1.65 m eye height, 2 m/s normally and 4 m/s fast. Ground movement accelerates at 40 m/s² and brakes at 100 m/s². Hold Ctrl on foot to position the camera directly and stop as soon as you release the direction keys. Flight uses 6 and 16 m/s. Precision is 0.45 m/s in either mode. Diagonal input is normalized and looking up never slows walking. See [architecture](docs/ARCHITECTURE.md) for collision and projection conventions.
+One unit is one metre. +Y is up. +X is local east (geographical west) and +Z is inland (geographical north). Local north points downhill toward the channel. Walking uses a 1.65 m eye height, 2 m/s normally and 4 m/s fast. Ground movement accelerates at 40 m/s² and brakes at 100 m/s². Hold Ctrl on foot to position the camera directly and stop as soon as you release the direction keys. Flight uses 6 and 16 m/s. Precision is 0.45 m/s in either mode. Diagonal input is normalized and looking up never slows walking. See [architecture](docs/ARCHITECTURE.md) for collision and projection conventions.
 
 ## Graphics checks and limitations
 
@@ -93,13 +97,13 @@ cmake --build --preset debug
 ctest --preset debug -V
 ```
 
-The render test opens a hidden window, loads staged shaders from a different working directory and samples the reference cube, the graybox, the terrain, the primary roads and the complete street network across visualization modes and rebuilds. Use `-DLE_GRAPHICS_TESTS=OFF` to return to display-free tests. Missing shaders must stop the corresponding scene from starting.
+The eight display-free tests are joined by `render` and `render-parcels`. They use hidden windows, load staged shaders from a different working directory and read real frames for all six scenes including comparisons, seed changes and diagnostic volumes. Use `-DLE_GRAPHICS_TESTS=OFF` to return to display-free tests. Missing shaders must stop the corresponding scene from starting.
 
 For a terrain pass, inspect the plain and both ridges, cycle F2, toggle contours and features, then compare F5 and F6 from the same aerial position. Return with Tab and check 1.65 m above ground. In the road scene, compare the raw and refined bends with F9. Toggle F10 while airborne, then return to the saved walking view. The optional display-free surveys write CSV to stdout and failures to stderr.
 
 ```sh
 cmake --preset release
-cmake --build --preset release --target road-metrics street-metrics
+cmake --build --preset release --target road-metrics street-metrics parcel-metrics
 out=build/validation/roads
 mkdir -p "$out"
 ./build/release/road-metrics 24 55 >"$out/road_metrics.csv" 2>"$out/road_metrics.log"
@@ -108,9 +112,14 @@ out=build/validation/streets
 mkdir -p "$out"
 ./build/release/street-metrics 24 55 >"$out/street_metrics.csv" 2>"$out/street_metrics.log"
 ./build/release/street-metrics 0 127 >"$out/street_metrics_extended.csv" 2>"$out/street_metrics_extended.log"
+out=build/validation/parcels
+mkdir -p "$out"
+./build/release/parcel-metrics 42 42 >"$out/reference.csv"
+./build/release/parcel-metrics 0 135 >"$out/districts.csv"
+./build/release/parcel-metrics 300 311 >"$out/sample.csv"
 ```
 
-[Road metrics](docs/ROADS.md#validation) distinguish failed attempts, unavailable loops and invalid districts. [Streets and stairways](docs/STREETS.md) explains the inspection modes, how the network grows and how to interpret the accessibility measurements. Use Release for timing. Debug builds with sanitizers can take several seconds per regeneration.
+[Road metrics](docs/ROADS.md#validation) distinguish failed attempts, unavailable loops and invalid districts. [Streets and stairways](docs/STREETS.md) explains the inspection modes, how the network grows and how to interpret the accessibility measurements. [Parcels and terraces](docs/PARCELS.md) covers access, clipping, land accounting, visibility and the limits of the preview. Use Release for timing. Debug builds with sanitizers can take several seconds per regeneration.
 
 For `--graybox`, walk the loop, slide along a plinth, try the wheel and reset, then fly over a roof and descend onto it. Tab back and verify the original view. Test F1, focus loss while moving, resize, F11, Esc and `./build/debug/long-exposure --reference`. Hide F3 for composition captures and keep validation files under `build/validation/graybox/`, not in source control.
 

@@ -1,6 +1,6 @@
 # Primary roads
 
-The northern tram avenue, central valley and two climbs give the district a readable structure from eye height. The west road winds up to the overlook. The east road has room for a wider traverse. A common landform keeps the district recognizable across seeds. Terrain and available space determine the bends and which return connections fit. Use `--roads` to explore this network independently. The [default district](STREETS.md) adds local streets and walking connections to a copy of the primary graph. Press P there to compare the two networks. The statistics below describe primary roads alone.
+The northern tram avenue, central valley and two climbs give the district a readable structure from eye height. The west road winds up to the overlook. The east road has room for a wider traverse. A common landform keeps the district recognizable across seeds. Terrain and available space determine the bends and which return connections fit. Use `--roads` to explore this network independently. The [street scene](STREETS.md) adds local streets and walking connections to a copy of the primary graph. The [default district](PARCELS.md) fits sites after street integration. Press P there to compare the two networks. The statistics below describe primary roads alone.
 
 ## Coordinates and configuration
 
@@ -22,7 +22,7 @@ These are game design choices. The reference site uses the [coastal landscape](T
 
 1. Cross the plain halfway between its northern boundary and the foot of the hills. Only the tram portals may reach the east and west limits.
 2. Select the lower junction target by looking uphill across the middle 22% of the width. Minimize elevation plus eight times local grade plus 0.04 times distance in X to the valley centre. Connect to a valley site near half the channel peak Z.
-3. Search downhill from beside the overlook. Try collector forks near the foot of the climb, then 28 m south and 24 m north of it. Reserve a disc of radius 0.3 times the valley half-width at the valley node during this search. Without the reserve a descent can cut off access to the eastern slope. Locate western frontage on the finished ascent within 0.4 ridge half-widths of the target.
+3. Search downhill from beside the overlook. Try collector forks near the foot of the climb, then 28 m south and 24 m north of it. Reserve a disc of radius 0.3 times the valley half-width at the valley node during this search. Without the reserve a descent can cut off access to the eastern slope. Before committing the refined ascent, require an eligible interior sample within 0.4 ridge half-widths (58 m) of West ridge. If it misses, try the next candidate pair. Rank only samples inside this radius when placing the junction.
 4. Release the reserve and climb from the valley node to the eastern spur.
 5. Attempt a collector return to the east end of the avenue and a residential return to the west. Each gets up to three candidate attachments. Earlier routes keep their space.
 
@@ -90,6 +90,8 @@ The [terrain shader](../assets/shaders/terrain.frag) combines interpolated class
 Build and run [road-metrics](../tests/road_metrics.cpp) as shown in the [README](../README.md#graphics-checks-and-limitations). Its optional pair of unsigned seed arguments is inclusive and defaults to 24 and 55. Exit 2 indicates invalid arguments. Exit 1 means at least one district has missing anchors, multiple components, invalid final geometry or unintended crossings. A rejected search, a discarded smoothing window, a candidate that exhausts all windows and a missing optional link are different events. The CSV counts the first three as `routing_failures`, `refinement_rejections` and `geometry_failures`. Standard error names unbuilt links and required misses.
 
 `plan_m` and the overlay length are horizontal. Class lengths and `length_m` use the 3D profile. Unprefixed grades use that profile. For `surface_*`, the survey independently splits each chord at every cell and diagonal crossing in double precision and samples the constant gradient inside each triangle. Both distributions use physical lengths on their respective lines. The p95 is the first grade reaching 95% of cumulative length. `profile_error_m` is the maximum vertical difference at centreline samples. Earthwork statistics include all grid vertices, including unchanged ones.
+
+On seed 305 the first valid ascent came no closer than 68.61 m at eligible samples. The alternate passes within 23.26 m, with the selected junction at 23.29 m. All seven destinations connect under the original budgets and grade and earthwork limits. East return exhausts the search and remains optional. A repeat on seeds 0–135 reached all 952 destinations in connected graphs.
 
 The seven tests in the primary road measurement run passed in GCC Debug, GCC Release, Clang Debug and GCC Debug with ASan and UBSan. The OpenGL test ran under XWayland. The three instrumented road rebuilds made the original 20 s deadline unreliable. Sanitized builds allow 60 s for this test. The normal deadline remains 20 s.
 

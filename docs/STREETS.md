@@ -1,6 +1,6 @@
 # Local streets and hillside walks
 
-Start with `--streets --seed 42` or no arguments. From the western lookout, the long road follows the ridge while a concrete stair drops straight toward the valley. The lower plain has shorter cross streets and the eastern ridge has a separate cluster of contour roads. The generator leaves much of the steep ground open.
+Start with `--streets --seed 42` or press B from the default [parcel district](PARCELS.md). From the western lookout, the long road follows the ridge while a concrete stair drops straight toward the valley. The lower plain has shorter cross streets and the eastern ridge has a separate cluster of contour roads. The generator leaves much of the steep ground open.
 
 Press **P** to compare [primary roads](ROADS.md) with the full district. **F10** switches to the [original field](TERRAIN.md). Both change the active walking surface. **F9** cycles through the road inspections, then the orientation field, potential development depth, pedestrian links, landings and distance savings. Raw search and refined route overlays describe the primary planner. The graph shows the active network. See [controls](../README.md#controls).
 
@@ -101,7 +101,9 @@ For S profile samples and K accepted links, reindexing costs O(K S) plus clearin
 
 Build the opt-in [street survey](../tests/street_metrics.cpp) with the [README instructions](../README.md#graphics-checks-and-limitations). Two optional unsigned seed arguments give inclusive bounds. A single case uses the same number twice, for example `./build/release/street-metrics 102 102`. Exit 2 indicates bad arguments. Exit 1 indicates a failed connectivity, geometry, access or surface check. Use `--streets --seed 102`, P and F10 to compare that site. The display-free survey independently crosses the final terrain triangles and samples the continuous stair connection in 16 intervals per profile chord. It replays shortcut additions on the subdivided vehicle graph and checks each prior distance within 1 cm.
 
-All eight tests passed under GCC Debug, GCC Release, Clang Debug and GCC Debug with AddressSanitizer, leak detection and UndefinedBehaviorSanitizer. Graphics checks used XWayland. The following GCC Release surveys timed generation through CPU mesh extraction, excluding the additional checks and GPU submission.
+The street-only survey predates the parcel layer. Repeating seeds 0–135 with the current routing code reproduced all non-timing, non-storage columns. The 21.10% suitability estimate below describes the point survey only. For measured parcel and footprint coverage see [land accounting](PARCELS.md#land-accounting).
+
+All eight tests in the street-only run passed under GCC Debug, GCC Release, Clang Debug and GCC Debug with AddressSanitizer, leak detection and UndefinedBehaviorSanitizer. Graphics checks used XWayland. The following GCC Release surveys timed generation through CPU mesh extraction, excluding the additional checks and GPU submission.
 
 | Inclusive seeds | Mean local routes | Mean links | Mean stairs | Mean total length | CPU mean / max |
 | --- | ---: | ---: | ---: | ---: | ---: |

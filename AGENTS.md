@@ -1,6 +1,6 @@
 # Working on Long Exposure
 
-Long Exposure is an atmospheric first-person photography game. The application defaults to the complete street network (`--streets`). Keep `--roads` for terrain-aware primary roads, `--terrain` for the unmodified landscape, `--graybox` for the authored district and `--reference` for reference graphics checks. Read `README.md`, `docs/ARCHITECTURE.md`, `docs/VISION.md` and the relevant source before changing behavior. Read `docs/TERRAIN.md`, `docs/ROADS.md` and `docs/STREETS.md` before changing terrain or streets. Consult the pinned upstream headers or official documentation when API behavior matters.
+Long Exposure is an atmospheric first-person photography game. The application defaults to the terraced district (`--parcels`). Keep `--streets` for the complete street network, `--roads` for terrain-aware primary roads, `--terrain` for the unmodified landscape, `--graybox` for the authored district and `--reference` for reference graphics checks. Read `README.md`, `docs/ARCHITECTURE.md`, `docs/VISION.md`, `docs/PARCELS.md` and the relevant source before changing behavior. Read `docs/TERRAIN.md`, `docs/ROADS.md` and `docs/STREETS.md` before changing terrain, streets or development. Consult the pinned upstream headers or official documentation when API behavior matters.
 
 - Use C++26 features verified on GCC and Clang, raylib, OpenGL 3.3 and GLSL 330. Keep code, comments and documentation in English. Use clear names, explicit ownership, RAII and small value types. Release GPU resources before the context closes.
 - Keep updates independent of drawing and testable without a display. Prefer direct raylib calls and simple composition over general-purpose engine layers. Preserve existing behavior; avoid unrelated edits, speculative systems and unrequested features.
@@ -11,7 +11,7 @@ Run `cmake --preset debug`, `cmake --build --preset debug`, `ctest --preset debu
 
 Add regression coverage for meaningful logic. Verify changes with relevant builds, tests, warnings and `git status`; report anything not run or failing. Update the relevant documentation when controls, behavior, dependencies or architecture change.
 
-For routing or integration changes, build the opt-in Release `road-metrics` target. Check seeds 24–55 and the regression cases 60, 61 and 88. For expanded networks, also run Release `street-metrics` for 24–55 and check 6, 91, 102 and 111. Keep extended sweeps separate from normal CTest. Preserve the shared terrain triangulation for rendering and walking, the original field for F10 and the hard limits for every road class.
+For routing or integration changes, build the opt-in Release `road-metrics` target. Check seeds 24–55 and the regression cases 60, 61, 88 and 305. For expanded networks, also run Release `street-metrics` for 24–55 and check 6, 91, 102, 111 and 305. For parcel changes run Release `parcel-metrics` for 42, 24–55, 0–135, 300–311 and 305. Verify repeatability without timing fields. For shared routing changes confirm road and street metrics on 0–135. Inspect both directions through gates, the long western staircase, B, P, F10 and L/M. Keep extended sweeps separate from normal CTest. Preserve the shared terrain triangulation for rendering and walking, the original field for F10 and the hard limits for every road class.
 
 ## Documentation
 
