@@ -11,7 +11,7 @@ constexpr Curve curves[]{
     {{-210, -205, -118, -160}, -146, -24, 117, 95, 9},
 };
 constexpr Terrace terraces[]{
-    {{-95, 140}, 12, 42, 51},
+    {{-82, 122}, 6, 36, 51},
 };
 } // namespace
 

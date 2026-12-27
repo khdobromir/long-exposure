@@ -58,6 +58,27 @@ void queries() {
     }
 }
 
+// Check several independent sight lines across the plain from a standing eye.
+bool overlooks_plain(const Field& field, Vector2 point) {
+    const float eye = field.sample(point.x, point.y).height + 1.65f;
+    int clear = 0;
+    for (int x = -200; x <= 200; x += 10) {
+        bool visible = true;
+        for (int i = 1; i < 500; ++i) {
+            const float t = static_cast<float>(i) / 500;
+            const auto h =
+                field.sample(std::lerp(point.x, static_cast<float>(x), t), std::lerp(point.y, -165.f, t))
+                    .height;
+            if (h > std::lerp(eye, 2.f, t)) {
+                visible = false;
+                break;
+            }
+        }
+        if (visible) ++clear;
+    }
+    return clear >= 5;
+}
+
 void generation() {
     auto broken = coast;
     broken.crest = broken.foot;
@@ -69,12 +90,21 @@ void generation() {
     const auto a = generate(42), b = generate(42), c = generate(43);
     const auto grid = a.grid();
     check(grid.nx == 400 && grid.nz == 400 && grid.half_x() == 200 && grid.half_z() == 200, "Default scale");
+    const auto high_ridge = generate(41);
+    for (const auto* field : {&a, &c, &high_ridge}) {
+        const auto spawn = Observer(*field).view().position;
+        check(overlooks_plain(*field, {spawn.x, spawn.z}), "Spawn lost its view of the plain");
+        const auto center = coast.terraces.front().center;
+        check(overlooks_plain(*field, {center.x, center.y - 6}) &&
+                  overlooks_plain(*field, {center.x + 4, center.y - 4}),
+              "Overlook obscured by foreground ridge");
+    }
     const auto coarse = generate(42, {200, 200, 2});
     const auto smooth = generate(42, {}, coast, 0);
     double variation = 0;
     for (const Field* field : {&a, &c, &smooth}) {
         check(field->maximum() - field->minimum() > 40 && field->maximum() - field->minimum() < 60 &&
-                  field->sample(-95, 140).height == 51 && field->sample(130, -170).height == 2,
+                  field->sample(-82, 122).height == 51 && field->sample(130, -170).height == 2,
               "Protected plain, overlook or relief");
         check(field->sample(112, 60).height > field->sample(10, 60).height + 10 &&
                   field->sample(-90, 60).height > field->sample(10, 60).height + 10,
