@@ -65,7 +65,7 @@ struct Network {
     std::array<Anchor, places> anchors{};
     std::vector<Connection> links;
     int loops{};
-    int searches{}, routing_failures{}, geometry_failures{}, expanded{};
+    int searches{}, routing_failures{}, geometry_failures{}, refinement_rejections{}, expanded{};
     std::size_t frontier{}, search_bytes{};
     Timings ms;
     int unresolved() const;

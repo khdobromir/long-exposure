@@ -284,7 +284,10 @@ struct Builder {
             const auto validation = Clock::now();
             const bool accepted = valid && valid_path(line, field, r, settings);
             result.ms.refinement += elapsed(validation);
-            if (!accepted) continue;
+            if (!accepted) {
+                ++result.refinement_rejections;
+                continue;
+            }
             const Id from = commit(a), to = commit(b);
             for (auto point : line)
                 occupied.push_back({point.xz, design.width / 2});
