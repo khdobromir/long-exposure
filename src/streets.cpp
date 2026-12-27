@@ -30,6 +30,8 @@ Vector2 align(Vector2 d, Vector2 reference) {
     return Vector2DotProduct(d, reference) < 0 ? Vector2Negate(d) : d;
 }
 
+} // namespace
+
 float variation(terrain::Seed seed, Vector2 p) {
     seed ^= static_cast<unsigned>(std::lround(8 * p.x)) * 0x9e3779b9u;
     seed ^= static_cast<unsigned>(std::lround(8 * p.y)) * 0x85ebca6bu;
@@ -37,7 +39,6 @@ float variation(terrain::Seed seed, Vector2 p) {
     seed = (seed ^ (seed >> 15)) * 0x846ca68bu;
     return static_cast<float>(seed >> 8) / 16777216;
 }
-} // namespace
 
 Guidance guidance(const terrain::Field& field, Vector2 p, Vector2 corridor, float distance) {
     const auto height = [&](float x, float z) { return field.sample(p.x + x, p.y + z).height; };

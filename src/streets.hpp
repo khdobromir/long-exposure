@@ -22,6 +22,8 @@ constexpr bool pedestrian(Class kind) {
 std::optional<Stairway> fit_stairs(Point bottom, Point top, float width);
 terrain::Section build_stairs(std::span<const Stairway> stairs);
 
+float variation(terrain::Seed seed, Vector2 p);
+
 struct Guidance {
     Vector2 axis;
     float suitability, hillside;
