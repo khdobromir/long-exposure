@@ -23,7 +23,7 @@ struct Grades {
     }
     void write() const {
         for (Id i = 0; i < classes.size(); ++i)
-            std::cout << ',' << (lengths[i] ? 100 * sums[i] / lengths[i] : 0) << ',' << 100 * peaks[i];
+            std::cout << ',' << (lengths[i] > 0 ? 100 * sums[i] / lengths[i] : 0) << ',' << 100 * peaks[i];
     }
 };
 
