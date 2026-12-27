@@ -62,13 +62,13 @@ void draw_legend(const TerrainScene& scene, TerrainDisplay display) {
         auto text = labels[static_cast<int>(display.parcel)];
         DrawRectangle(14, y, MeasureText(text, 17) + 24, 38, {23, 33, 45, 218});
         DrawText(text, 26, y + 10, 17, ink);
-        return;
+        y -= 42;
     }
     if (scene.streets() && (scene.comparing() || display.road != RoadMode::final)) {
         const auto bar = [&](int width) { DrawRectangle(14, y, width, 38, {23, 33, 45, 218}); };
         if (scene.comparing()) {
-            bar(344);
-            DrawText("Original terrain   /   F10  Restore roads", 26, y + 10, 18, ink);
+            bar(360);
+            DrawText("Original terrain   /   F10  Restore scene", 26, y + 10, 18, ink);
         } else if (display.road == RoadMode::grade) {
             bar(572);
             DrawText("Road grade", 26, y + 10, 18, ink);
@@ -228,8 +228,8 @@ void draw_stats(const Pacing& pacing, const FrameHistory& frames, const Observer
                             scene->triangles(display.proxies), scene->road_triangles(),
                             scene->sections(display.proxies)),
                  26, 199, 17, ink);
-        DrawText(TextFormat("ms    Roads %.1f    Earthwork %.1f    Road mesh %.1f", planning,
-                            timing.integration, timing.road_mesh),
+        DrawText(TextFormat("ms    Roads %.1f    Earthwork %.1f    %s %.1f", planning, timing.integration,
+                            scene->field().development() ? "Roads + sites" : "Road mesh", timing.road_mesh),
                  26, 221, 17, ink);
         DrawText(TextFormat("ms    Terrain %.1f    Mesh %.1f    Upload %.1f    All %.1f", timing.generation,
                             timing.construction, timing.upload, timing.total),
@@ -253,7 +253,7 @@ void draw_stats(const Pacing& pacing, const FrameHistory& frames, const Observer
                          ink);
         }
         DrawText(scene->district()       ? "F9  Views    P  Primary roads    F10  Terrain"
-                 : scene->primary_only() ? "F9  Views    P  Streets    F10  Terrain"
+                 : scene->primary_only() ? "F9  Views    P  Restore    F10  Terrain"
                                          : "F9  Road view      F10  Original terrain",
                  26, 287, 17, ink);
         return;
