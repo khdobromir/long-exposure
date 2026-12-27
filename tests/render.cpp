@@ -23,6 +23,32 @@ bool check_city() {
            !ColorIsEqual(left, road) && !ColorIsEqual(right, road);
 }
 
+bool check_terrain() {
+    TerrainScene scene;
+    const View view{{0, 120, 0}, 0, -89, 80};
+    const auto sample = [&](TerrainDisplay display) {
+        BeginDrawing();
+        scene.draw(view, display);
+        Image frame = LoadImageFromScreen();
+        EndDrawing();
+        if (!IsImageValid(frame)) return Color{};
+        const Color center = GetImageColor(frame, frame.width / 2, frame.height / 2);
+        UnloadImage(frame);
+        return center;
+    };
+    if (!scene.rebuild(42) || scene.sections() != 4 || scene.triangles() != 320000) return false;
+    const auto shaded = sample({});
+    const auto normal = sample({.mode = TerrainMode::normals});
+    const auto slope = sample({.mode = TerrainMode::slope});
+    const auto elevation = sample({.mode = TerrainMode::elevation});
+    if (normal.g < 220 || normal.r > 190 || normal.b > 190 || shaded.g < 60 || ColorIsEqual(shaded, normal) ||
+        ColorIsEqual(slope, elevation))
+        return false;
+    if (!scene.rebuild(43) || scene.seed() != 43) return false;
+    sample({.contours = true, .features = true});
+    return scene.rebuild(42) && ColorIsEqual(shaded, sample({}));
+}
+
 bool check_scene() {
     const ReferenceScene scene;
     if (!scene.valid()) return false;
@@ -46,7 +72,7 @@ int main() {
     SetConfigFlags(FLAG_WINDOW_HIDDEN);
     InitWindow(320, 180, "Long Exposure render test");
     if (!IsWindowReady()) return 1;
-    const bool success = check_scene() && check_city();
+    const bool success = check_scene() && check_city() && check_terrain();
     CloseWindow();
     return success ? 0 : 1;
 }
