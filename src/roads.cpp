@@ -12,13 +12,14 @@
 namespace roads {
 namespace {
 void measure(Edge& edge) {
-    edge.length = edge.peak_grade = 0;
+    edge.length = edge.peak_grade = edge.distance = 0;
     edge.min_radius = blocked;
     const auto& line = edge.line;
     for (Id i = 1; i < line.size(); ++i) {
         const auto a = line[i - 1], b = line[i];
         const float run = Vector2Distance(a.xz, b.xz);
         edge.length += run;
+        edge.distance += std::hypot(run, b.height - a.height);
         edge.peak_grade = std::max(edge.peak_grade, std::abs(b.height - a.height) / run);
         if (i + 1 < line.size())
             edge.min_radius = std::min(edge.min_radius, radius(a.xz, b.xz, line[i + 1].xz));

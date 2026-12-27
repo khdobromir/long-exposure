@@ -73,7 +73,7 @@ int limit_grades(const terrain::Field& original, const Graph& graph, std::span<f
     struct Constraint {
         Id a, b, c;
         Vector2 direction;
-        float rise;
+        float rise, limit;
     };
     std::vector<Constraint> constraints;
     const auto position = [&](Vector2 p) {
@@ -100,11 +100,12 @@ int limit_grades(const terrain::Field& original, const Graph& graph, std::span<f
                 const int x = std::clamp(static_cast<int>(t.x), 0, grid.nx - 1);
                 const int z = std::clamp(static_cast<int>(t.y), 0, grid.nz - 1);
                 const auto a = static_cast<Id>(z * (grid.nx + 1) + x), c = a + static_cast<Id>(grid.nx + 1);
-                const float rise = edge.design.limit * grid.spacing * 0.99f;
+                const float limit = edge.design.limit * grid.spacing;
+                const float rise = limit * (edge.kind >= Class::local ? 0.96f : 0.99f);
                 if (t.x - static_cast<float>(x) + t.y - static_cast<float>(z) <= 1)
-                    constraints.push_back({a, a + 1, c, direction, rise});
+                    constraints.push_back({a, a + 1, c, direction, rise, limit});
                 else
-                    constraints.push_back({c + 1, c, a + 1, direction, rise});
+                    constraints.push_back({c + 1, c, a + 1, direction, rise, limit});
             }
         }
     const auto constrain = [&](Id index, float value) {
@@ -113,9 +114,11 @@ int limit_grades(const terrain::Field& original, const Graph& graph, std::span<f
         if (static_cast<float>(row) * grid.spacing - grid.half_z() <= foot) return h;
         return std::clamp(value, h - max_cut, h + max_cut);
     };
-    for (int pass = 0; pass < 40; ++pass) {
+    const int passes = std::ranges::any_of(graph.edges, [](const Edge& e) { return e.kind >= Class::local; })
+                           ? 160 : 40;
+    for (int pass = 0; pass < passes; ++pass) {
         float excess = 0;
-        for (auto [i, j, k, d, rise] : constraints) {
+        for (auto [i, j, k, d, rise, limit] : constraints) {
             auto& a = heights[i];
             auto& b = heights[j];
             auto& c = heights[k];
@@ -132,9 +135,9 @@ int limit_grades(const terrain::Field& original, const Graph& graph, std::span<f
         if (excess < 0.00005f) break;
     }
     int violations = 0;
-    for (auto [i, j, k, d, rise] : constraints) {
+    for (auto [i, j, k, d, rise, limit] : constraints) {
         const float actual = (heights[j] - heights[i]) * d.x + (heights[k] - heights[i]) * d.y;
-        if (std::abs(actual) * 0.99f > rise) ++violations;
+        if (std::abs(actual) > limit) ++violations;
     }
     return violations;
 }
@@ -151,7 +154,7 @@ Surface integrate(const terrain::Field& original, const Graph& graph, const terr
     for (const auto& edge : graph.edges) {
         const float half = edge.design.width / 2;
         const float reach = half + settings.shoulder;
-        const Id kind = static_cast<Id>(edge.kind);
+        const Id kind = static_cast<Id>(std::min(edge.kind, Class::passage));
         project(edge, grid, reach, samples, touched, [&](Id index, Projection hit) {
             const float distance = std::sqrt(hit.distance2);
             const float inset = half - distance;
@@ -234,7 +237,11 @@ std::vector<RoadMesh> extract_roads(const Surface& surface, std::span<terrain::S
                         road.normals.push_back(section.normals[3 * vertex + k]);
                     }
                     const auto& p = surface.pavement[samples[vertex]];
-                    mesh.bands.insert(mesh.bands.end(), p.inset.begin(), p.inset.end());
+                    mesh.bands.insert(mesh.bands.end(), p.inset.begin(), p.inset.begin() + 3);
+                    for (Id n = 3; n < 6; ++n)
+                        mesh.minor.push_back(
+                            static_cast<unsigned char>(std::clamp(p.inset[n] * 63 + 128, 0.f, 255.f)));
+                    mesh.minor.push_back(255);
                     mesh.bands.push_back(p.grade);
                     mesh.paint.insert(mesh.paint.end(), {p.lateral, p.station});
                     mesh.grading.insert(mesh.grading.end(), {p.change, p.marking});

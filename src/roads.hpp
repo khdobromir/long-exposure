@@ -22,6 +22,7 @@ struct Edge {
     Design design;
     std::vector<Point> line;
     float length{}, peak_grade{}, min_radius{blocked};
+    float distance{}; // physical length along the profile
 };
 
 struct Graph {

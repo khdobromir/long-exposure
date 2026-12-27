@@ -5,7 +5,7 @@
 namespace roads {
 // Signed distance inside each street class, plus local coordinates for flush paint.
 struct Pavement {
-    std::array<float, 3> inset{-100, -100, -100};
+    std::array<float, 6> inset{-100, -100, -100, -100, -100, -100};
     float grade{}, lateral{}, station{}, marking{}, change{};
 };
 
@@ -17,6 +17,7 @@ struct Surface {
 
 struct RoadMesh {
     terrain::Section surface;
+    std::vector<unsigned char> minor;         // three local insets, encoded over [-2, 2] m
     std::vector<float> bands, paint, grading; // vec4, vec2, vec2
 };
 

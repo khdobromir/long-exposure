@@ -5,7 +5,7 @@
 #include <limits>
 
 namespace roads {
-enum class Class { tram, collector, residential };
+enum class Class { tram, collector, residential, local, lane, passage, stair };
 
 struct Design {
     float width, preferred, limit, radius; // metres, rise/run, rise/run, metres
