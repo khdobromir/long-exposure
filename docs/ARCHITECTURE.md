@@ -1,4 +1,4 @@
-# Stage 1B.2 architecture
+# Architecture
 
 ## Lifetime and input
 

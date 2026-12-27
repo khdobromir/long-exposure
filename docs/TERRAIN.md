@@ -1,10 +1,10 @@
-# Stage 1B.1 terrain
+# Coastal terrain
 
 The original field remains independently explorable with `--terrain`. The default [road scene](ROADS.md) retains it for F10 and derives a second field for walking and rendering. Both use the same coordinates, triangle split and query rules below. The storage figures here describe the original terrain alone.
 
 ## Working scale
 
-The scene represents one 400 × 400 m district. X increases east, Z south and Y up. The horizontal origin is at the centre. The northern plain is a reserved development area. The west ridge rises toward a residential overlook. An eastern spur peaks farther north, with a valley between the two hills.
+The scene represents one 400 × 400 m district. In district coordinates X increases east, Z south and Y up. The horizontal origin is at the centre. These are local directions. For sunlight, climate and geographical maps use a half-turn about Y, with geographical east = −X and north = +Z. This puts the channel south of the hills without changing the generated heights, yaw or seed. The northern plain is a reserved development area. The west ridge rises toward a residential overlook. An eastern spur peaks farther north, with a valley between the two hills.
 
 `terrain::Grid` defines cell counts and spacing in metres. The default 400 × 400 cells at 1 m spacing require 401 × 401 heights including both boundaries. `Field` stores contiguous floats in row-major order, with X varying fastest. Sample (i,j) lies at (i × spacing − half_x, j × spacing − half_z). The constructor checks size and finite heights and caches both extrema. These values and the mesh builder work without a window.
 
@@ -63,4 +63,4 @@ The finite patch ends visibly in the sky when viewed from above. Its single-valu
 
 The primary route planner checks intermediate heights and both sides of each corridor. It reserves the terrace and preserves the level plain during construction. F2 slope shows smoothed terrain grade, F3 ground grade uses the local triangle and F9 road grade displays the longitudinal design profile. The validation tool separately measures the directional grade on each crossed surface triangle. Future edits should update the authoritative field first, then refresh both sides of any affected mesh seam.
 
-The separation of feature controls from surface detail draws on [Hnaidi et al., 2010](https://perso.liris.cnrs.fr/egalin/Articles/2010-terrain.pdf). [Galin et al., 2010](https://perso.liris.cnrs.fr/egalin/Articles/2010-roads.pdf) motivates directional terrain costs. [Chen et al., 2008](https://www2.cs.uh.edu/~chengu/Publications/streetModeling/street_modeling.html) motivates orientation queries. The implementation uses direct curve evaluation and local derivatives. See [research influences](ROADS.md#research-influences) for the choices made in Stage 1B.2.
+The separation of feature controls from surface detail draws on [Hnaidi et al., 2010](https://perso.liris.cnrs.fr/egalin/Articles/2010-terrain.pdf). [Galin et al., 2010](https://perso.liris.cnrs.fr/egalin/Articles/2010-roads.pdf) motivates directional terrain costs. [Chen et al., 2008](https://www2.cs.uh.edu/~chengu/Publications/streetModeling/street_modeling.html) motivates orientation queries. The implementation uses direct curve evaluation and local derivatives. See [research influences](ROADS.md#research-influences) for the routing model.

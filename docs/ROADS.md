@@ -1,10 +1,10 @@
-# Stage 1B.2 primary roads
+# Primary roads
 
-The northern tram avenue, central valley and two climbs give the district a readable structure from eye height. The west road winds up to the overlook. The east road has room for a wider traverse. A common landform keeps the district recognizable across seeds. Terrain and available space determine the bends and which return connections fit. Local streets and development remain outside this stage.
+The northern tram avenue, central valley and two climbs give the district a readable structure from eye height. The west road winds up to the overlook. The east road has room for a wider traverse. A common landform keeps the district recognizable across seeds. Terrain and available space determine the bends and which return connections fit. Use `--roads` to explore this network independently.
 
 ## Coordinates and configuration
 
-One world unit is a metre. X increases east, Z south, Y up. A horizontal `Vector2` stores X and Z in its x and y fields. Grades are signed rise per horizontal metre along a direction. The planner and validation thresholds use absolute grade. Multiply by 100 for percent. The angle in degrees is atan of the ratio converted to degrees.
+One world unit is a metre. In district coordinates X increases east, Z south, Y up. A horizontal `Vector2` stores X and Z in its x and y fields. Grades are signed rise per horizontal metre along a direction. The planner and validation thresholds use absolute grade. Multiply by 100 for percent. The angle in degrees is atan of the ratio converted to degrees.
 
 [Designs and search settings](../src/routing.hpp) and [network settings](../src/roads.hpp) are CPU values. Width includes the edge treatment. Bend coefficients have units of m².
 

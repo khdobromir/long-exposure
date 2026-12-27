@@ -1,14 +1,19 @@
 # Long Exposure
 
-An experimental first-person photography game set in a fictional contemporary Japanese city. See [the vision](docs/VISION.md) for the creative direction.
+> [!NOTE]
+> Long Exposure is an early playable prototype with procedural coastal terrain, terrain-aware roads, walking and aerial exploration. Photography and the living city are still in development.
 
-**Stage 1B.2 — primary roads.** Start on a bend below the western overlook. Follow the winding residential street downhill to the valley, cross to the eastern spur or take a return road to the tram avenue on the northern plain. The default 400 × 400 m district has two alternative connections on seed 42. See [roads](docs/ROADS.md) for generation, limits and measurements.
+Long Exposure is a first-person photography game set in a fictional contemporary Japanese coastal city. Narrow lanes wind up from a busy commercial waterfront into quiet hillside neighborhoods. A familiar street may look a little different when you return.
 
-Use `--terrain` to explore the original [coastal terrain](docs/TERRAIN.md) independently, or press F10 in the road scene to compare the same view before and after construction.
+The aim is to reward observation. Find a frame between rooftops, wait for the light to change and use a long exposure to record movement through the city. Subtle architectural surrealism, local weather and environmental sound are part of the [creative direction](docs/VISION.md). The visual goal is expressive colour and light on modest hardware.
 
-**Stage 1A.1 comparison scene.** Use `--graybox` to explore a fixed 180 × 180 m hillside district on foot or from above. Start between detached houses facing downhill toward the city. Follow the wires to the tram street, turn east, then climb the narrow paved cut at X ≈ 15 m to return to the crest. At the middle cross street, look downhill over the low parapet beside the cut. For the original rotating primitives and shader check, launch with `--reference`.
+## Exploring the prototype
 
-This is a scale, navigation and composition prototype. There are no interiors, moving trams, photography mechanics, weather or simulation of the wider city.
+The procedural district spans 400 × 400 metres. Start below the western overlook, follow the residential road down to the valley and climb toward the eastern spur. The tram avenue crosses the lower plain. F10 reveals the terrain before construction.
+
+Use `--graybox` to walk a separate, authored 180 m district with houses and overhead wires. Follow them downhill to the tram street, then turn east and climb the paved cut near X = 15 m. The rotating primitives in `--reference` provide a graphics check.
+
+The prototype uses C++26, raylib, OpenGL 3.3 and GLSL 330. The target is 60 FPS at 1920 × 1080 on a Ryzen 5 7430U with integrated Radeon Vega 7 graphics.
 
 ## Requirements
 
@@ -72,7 +77,7 @@ Windows is a secondary, unverified target. Use the same Ninja presets in a C++26
 
 The resizable window requests 1280×720. The normal focused limit is 60 FPS. Losing focus releases capture, clears movement, pauses updates, ends benchmarking and lowers the limit to 10 FPS. Settings do not persist. Procedural scene hotkeys require active capture. Reference mode uses only the diagnostics, window and quit controls.
 
-One unit is one metre. +Y is up, +X east, −Z north (generally downhill). Walking uses a 1.65 m eye height, 2 m/s normally and 4 m/s fast. Ground movement accelerates at 40 m/s² and brakes at 100 m/s². Hold Ctrl on foot to position the camera directly and stop as soon as you release the direction keys. Flight uses 6 and 16 m/s. Precision is 0.45 m/s in either mode. Diagonal input is normalized and looking up never slows walking. See [architecture](docs/ARCHITECTURE.md) for collision and projection conventions.
+One unit is one metre. +Y is up, +X local east, −Z local north (downhill toward the channel, geographically south). Walking uses a 1.65 m eye height, 2 m/s normally and 4 m/s fast. Ground movement accelerates at 40 m/s² and brakes at 100 m/s². Hold Ctrl on foot to position the camera directly and stop as soon as you release the direction keys. Flight uses 6 and 16 m/s. Precision is 0.45 m/s in either mode. Diagonal input is normalized and looking up never slows walking. See [architecture](docs/ARCHITECTURE.md) for collision and projection conventions.
 
 ## Graphics checks and limitations
 
@@ -91,7 +96,7 @@ For a terrain pass, inspect the plain and both ridges, cycle F2, toggle contours
 ```sh
 cmake --preset release
 cmake --build --preset release --target road-metrics
-out=build/validation/stage-1b2
+out=build/validation/roads
 mkdir -p "$out"
 ./build/release/road-metrics 24 55 >"$out/road_metrics.csv" 2>"$out/road_metrics.log"
 ./build/release/road-metrics 0 127 >"$out/road_metrics_extended.csv" 2>"$out/road_metrics_extended.log"
@@ -99,7 +104,7 @@ mkdir -p "$out"
 
 [Road metrics](docs/ROADS.md#validation) distinguish failed attempts, unavailable loops and invalid districts. Use Release for timing. Debug builds with sanitizers can take several seconds per regeneration.
 
-For `--graybox`, walk the loop, slide along a plinth, try the wheel and reset, then fly over a roof and descend onto it. Tab back and verify the original view. Test F1, focus loss while moving, resize, F11, Esc and `./build/debug/long-exposure --reference`. Hide F3 for composition captures and keep validation files under `build/validation/stage-1a/`, not in source control.
+For `--graybox`, walk the loop, slide along a plinth, try the wheel and reset, then fly over a roof and descend onto it. Tab back and verify the original view. Test F1, focus loss while moving, resize, F11, Esc and `./build/debug/long-exposure --reference`. Hide F3 for composition captures and keep validation files under `build/validation/graybox/`, not in source control.
 
 For timing, use Release at 1920×1080. Check the renderer at startup. Hold the same view for several seconds, note the cap and VSync hint, then compare V and a short F8 run. Repeat above the roofs. F3 reports the last wall-clock frame interval, rolling mean and p95 (up to 120 frames), not CPU work or GPU execution time. These intervals include presentation stalls and limiter sleep. The mesh and triangle totals describe submissions, not measured GPU draw calls or visible pixels.
 

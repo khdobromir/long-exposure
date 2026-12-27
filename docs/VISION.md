@@ -1,16 +1,24 @@
 # Long Exposure — creative direction
 
-These are design intentions, not a list of implemented features.
+Long Exposure imagines a photographer walking through a contemporary Japanese city. Life continues independently of the observer. The following describes the intended experience. See the [README](../README.md) for what is playable.
 
-## Established direction
+## A city by the channel
 
-Long Exposure is an atmospheric first-person photography game. The player is primarily an observer in a fictional contemporary Japanese city. Urban life goes on independently of the photographer.
+The setting occupies roughly the location of Onomichi in Hiroshima Prefecture, with a history and urban form of its own. It may grow into a much larger metropolis. A narrow, densely developed strip lies between the water and hills rising to the geographical north. The [district coordinates](TERRAIN.md#working-scale) use local north for the downhill direction.
 
-Dense commercial districts contrast with quiet residential neighborhoods. Narrow streets and steep hills shape the view from ground level. Aging trams share the city with modern infrastructure. Exploration starts at street level; elevated and aerial viewpoints belong to the longer-term direction.
+Ferries cross the channel to nearby islands. Beyond the harbors, successive lines of wooded hills fade into haze. Coastal rail and aging trams pass close to homes and commercial frontages. Older neighborhoods survive among modern buildings. On the hillside, a narrow stair between houses crosses a quiet lane and suddenly opens onto a view of roofs, rails and water. Elevated lookouts and aerial views give another reading of the same routes.
 
-The familiar city has subtle architectural surrealism and dreamlike spatial behavior. Architecture slowly transforms over time. Changes slow near the observer. Weather is spatially distributed: different conditions can coexist in different parts of the city.
+## Seasons, atmosphere and change
 
-Long-exposure photography is the central mechanic. Creative camera control, the accumulation of light over time and the traces left by moving light sources are central to the intended images. Environmental sound is as important to the atmosphere as the view. The visual goal is expressiveness on modest hardware.
+The Seto Inland Sea is the climate reference. Spring cherry blossoms give way to a rainy period and warm, humid summers with lush vegetation. Autumn foliage, mild winters with occasional snow, coastal haze and seasonal changes in daylight and sun direction alter familiar views. Weather moves slowly across the city. Sun and rain can coexist in different neighborhoods.
+
+Allow subtle supernatural exceptions to ordinary geography and season. The familiar city has a dreamlike quality. Architecture transforms slowly, with changes slowing further near the observer.
+
+## Looking and photographing
+
+Long exposures accumulate light over time, tracing movement through a still frame. Camera control, the act of waiting and the sound of the surrounding city matter as much as the finished photograph.
+
+Aim for cinematic colour and light on modest hardware. Set warm golden sunlight against deep blue and violet shadows. Reserve rich saturation for turquoise and blue skies, varied greens, transport and signs. Quiet, muted architectural surfaces give these accents room. Atmospheric depth separates distant scenery. Night lighting, reflections and trails of moving lights offer another city after dark.
 
 ## Open questions
 
@@ -18,5 +26,3 @@ Long-exposure photography is the central mechanic. Creative camera control, the 
 - How gradual and noticeable should architectural changes be? How should proximity influence them?
 - How should neighboring weather conditions meet visually and acoustically?
 - How should exploration transition between ground-level, elevated and aerial viewpoints?
-
-No specific answers or implementation techniques are prescribed here.

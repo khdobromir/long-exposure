@@ -1,9 +1,9 @@
 # Working on Long Exposure
 
-Long Exposure is an atmospheric first-person photography game. Stage 1B.2 defaults to terrain-aware primary roads (`--roads`). Keep `--terrain` for the unmodified landscape, `--graybox` for the authored district and `--reference` for Stage 0 graphics checks. Read `README.md`, `docs/ARCHITECTURE.md`, `docs/VISION.md` and the relevant source before changing behavior. Read `docs/TERRAIN.md` and `docs/ROADS.md` before changing terrain or roads. Consult the pinned upstream headers or official documentation when API behavior matters.
+Long Exposure is an atmospheric first-person photography game. The application defaults to terrain-aware primary roads (`--roads`). Keep `--terrain` for the unmodified landscape, `--graybox` for the authored district and `--reference` for reference graphics checks. Read `README.md`, `docs/ARCHITECTURE.md`, `docs/VISION.md` and the relevant source before changing behavior. Read `docs/TERRAIN.md` and `docs/ROADS.md` before changing terrain or roads. Consult the pinned upstream headers or official documentation when API behavior matters.
 
 - Use C++26 features verified on GCC and Clang, raylib, OpenGL 3.3 and GLSL 330. Keep code, comments and documentation in English. Use clear names, explicit ownership, RAII and small value types. Release GPU resources before the context closes.
-- Keep updates independent of drawing and testable without a display. Prefer direct raylib calls and simple composition over general-purpose engine layers. Preserve existing behavior; avoid unrelated edits, speculative systems and unrequested stage changes.
+- Keep updates independent of drawing and testable without a display. Prefer direct raylib calls and simple composition over general-purpose engine layers. Preserve existing behavior; avoid unrelated edits, speculative systems and unrequested features.
 - Target predictable 60 FPS at 1920×1080 on Ryzen 5 7430U / Vega 7. Avoid per-frame heap work, busy loops and unnecessary background rendering. Measure before optimizing. Keep Windows portability in mind.
 - Use target-scoped CMake options and Ninja out of source. Pin external source revisions and verify archive hashes in `CMakeLists.txt`. Do not edit fetched sources or require a global raylib install. Keep generated files under `build/`.
 
@@ -12,6 +12,12 @@ Run `cmake --preset debug`, `cmake --build --preset debug`, `ctest --preset debu
 Add regression coverage for meaningful logic. Verify changes with relevant builds, tests, warnings and `git status`; report anything not run or failing. Update the relevant documentation when controls, behavior, dependencies or architecture change.
 
 For routing or integration changes, build the opt-in Release `road-metrics` target. Check seeds 24–55 and the regression cases 60, 61 and 88. Keep extended sweeps separate from normal CTest. Preserve the shared terrain triangulation for rendering and walking, the original field for F10 and the hard limits for every road class.
+
+## Documentation
+
+Keep public documentation, examples, source comments and commit messages about the project, without internal milestone identifiers or development plans. Use descriptive validation paths such as `build/validation/roads/`. Distinguish creative intentions from working features.
+
+While the project is unfinished, keep a short GitHub NOTE immediately below the README title. Review it after substantial work and before pushing. Change it only when the playable status changes meaningfully. Include the update in a related feature or documentation commit. Never dedicate a commit to the note.
 
 ## Git workflow
 
