@@ -209,12 +209,51 @@ struct Builder {
     Graph& graph = district.graph;
     Index index{graph, field.grid()};
 
+    struct Ray {
+        Vector2 start, delta;
+        float eye;
+    };
+    std::vector<Ray> views{};
+
+    void reserve_views() {
+        const auto terrace = terrain::coast.terraces.front();
+        for (auto origin : {terrace.center, terrace.center - Vector2{0, terrace.radius}}) {
+            const float eye = field.sample(origin.x, origin.y).height + 1.65f;
+            for (float x = -field.grid().half_x(); x <= field.grid().half_x(); x += 10) {
+                const Vector2 target{x, -165};
+                bool visible = true;
+                for (int i = 1; i < 500; ++i) {
+                    const float t = static_cast<float>(i) / 500;
+                    const auto p = Vector2Lerp(origin, target, t);
+                    if (field.sample(p.x, p.y).height > std::lerp(eye, terrain::coast.plain, t)) {
+                        visible = false;
+                        break;
+                    }
+                }
+                if (visible) views.push_back({origin, target - origin, eye});
+            }
+        }
+    }
+
+    // A filled shoulder downhill of a contour street can obscure a distant stretch of the avenue.
+    bool obscures(Point p, float half) const {
+        if (p.xz.y <= terrain::coast.foot || p.xz.y > terrain::coast.terraces.front().center.y) return false;
+        for (auto ray : views) {
+            const auto v = p.xz - ray.start;
+            const auto t = Vector2DotProduct(v, ray.delta) / Vector2LengthSqr(ray.delta);
+            if (t < 0 || t >= 1 || p.height + 0.12f < std::lerp(ray.eye, terrain::coast.plain, t)) continue;
+            if (Vector2LengthSqr(v - ray.delta * t) < (half + 3) * (half + 3)) return true;
+        }
+        return false;
+    }
+
     // Each corridor has samples at most 0.8 m apart. Allow overlap only at the two intended mouths.
     bool clear(std::span<const Point> line, Design design, bool foot, Port a, Port b) const {
 
         int frontage = 0;
         for (Id i = 0; i < line.size(); ++i) {
             auto p = line[i].xz;
+            if (obscures(line[i], design.width / 2)) return false;
             if (!index.visit(p, 20, [&](Port q, float d) {
                     const auto& e = graph.edges[q.edge];
                     const float sum = (design.width + e.design.width) * 0.5f;
@@ -589,12 +628,15 @@ District grow(const terrain::Field& field, const Graph& primary, terrain::Seed s
     const auto start = Clock::now();
     builder.index.rebuild();
     builder.survey();
+    builder.reserve_views();
     result.field_ms = elapsed(start);
     builder.grow(0);
     builder.grow(1);
     result.growth_ms = elapsed(start) - result.field_ms;
     builder.walkways();
+    const auto depth_start = Clock::now();
     builder.measure_depth();
+    result.field_ms += elapsed(depth_start);
     result.index_bytes = builder.index.bytes();
     return result;
 }

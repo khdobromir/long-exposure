@@ -121,7 +121,7 @@ int limit_grades(const terrain::Field& original, const Graph& graph, std::span<f
         return std::clamp(value, h - max_cut, h + max_cut);
     };
     const int passes =
-        std::ranges::any_of(graph.edges, [](const Edge& e) { return e.kind >= Class::local; }) ? 160 : 40;
+        std::ranges::any_of(graph.edges, [](const Edge& e) { return e.kind >= Class::local; }) ? 320 : 40;
     for (int pass = 0; pass < passes; ++pass) {
         float excess = 0;
         for (auto [i, j, k, d, rise, limit] : constraints) {

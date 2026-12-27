@@ -20,10 +20,10 @@ void check(bool pass, const char* message) {
     }
 }
 
-void triangle_limits() {
-    // Residential chords on this seed clip a second face for only a few micrometres.
-    const auto f = terrain::generate(6);
-    const auto d = grow(f, roads::generate(f).graph, 6);
+void triangle_limits(terrain::Seed seed) {
+    // Both sites clip a second face for micrometres. The latter also needs more projection passes.
+    const auto f = terrain::generate(seed);
+    const auto d = grow(f, roads::generate(f).graph, seed);
     const auto surface = roads::integrate(f, d.graph, terrain::coast, {}, d.stairs);
     struct Check {
         void add(const roads::Edge& edge, double, float grade) {
@@ -118,7 +118,16 @@ void climb(const terrain::Field& field, const Stairway& s) {
 
 int main() {
     directions();
-    triangle_limits();
+    triangle_limits(6);
+    triangle_limits(102);
+    {
+        const auto hill = terrain::generate(111);
+        const auto district = grow(hill, roads::generate(hill).graph, 111);
+        const auto built = roads::integrate(hill, district.graph, terrain::coast, {}, district.stairs);
+        const auto terrace = terrain::coast.terraces.front();
+        check(survey::sightlines(built.field, terrace.center - Vector2{0, terrace.radius}) >= 40,
+              "Rim view blocked by fill");
+    }
     const auto f = terrain::generate(42);
     const auto n = roads::generate(f);
     const auto d = grow(f, n.graph, 42), again = grow(f, n.graph, 42);
@@ -129,6 +138,14 @@ int main() {
     for (auto marker : n.anchors)
         check(g.nodes.at(marker.node).site.xz == n.graph.nodes.at(marker.node).site.xz, "Anchor moved");
     check(survey::crossings(g) == 0, "Nonincident or duplicate intersection");
+    for (Id i = 0; i < g.nodes.size(); ++i) {
+        const auto& node = g.nodes[i];
+        for (auto id : node.incident) {
+            const auto& e = g.edges.at(id);
+            check((e.from == i || e.to == i) && std::ranges::count(node.incident, id) == 1,
+                  "Stale incidence");
+        }
+    }
     bool west = false, east = false;
     for (Id i = 0; i < g.edges.size(); ++i) {
         const auto& e = g.edges[i];
@@ -141,6 +158,10 @@ int main() {
                   "Different samples");
         check(g.nodes.at(e.from).site.xz == e.line.front().xz &&
                   g.nodes.at(e.to).site.xz == e.line.back().xz && e.from != e.to &&
+                  g.nodes.at(e.from).site.height == e.line.front().height &&
+                  g.nodes.at(e.to).site.height == e.line.back().height &&
+                  std::ranges::contains(g.nodes.at(e.from).incident, i) &&
+                  std::ranges::contains(g.nodes.at(e.to).incident, i) &&
                   e.distance >= e.length - 0.001f,
               "Split or distance error");
         if (e.kind < Class::local || pedestrian(e.kind)) continue;
@@ -155,6 +176,8 @@ int main() {
     }
     check(west && east && !roads::integrate(f, g).invalid_grades, "Missing hill or excessive grade");
     check(d.shortcuts.size() > d.stairs.size() && d.stairs.size() >= 2, "Missing passages or flights");
+    check(g.edges.size() + 1 == g.nodes.size() + static_cast<Id>(n.loops + d.loops) + d.shortcuts.size(),
+          "Missing network cycle");
     for (auto link : d.shortcuts) {
         const auto& e = g.edges.at(link.edge);
         check(pedestrian(e.kind) && link.saved >= 60 && link.before / e.distance >= 2.1f &&
