@@ -49,6 +49,37 @@ bool reachable(const Site& s, const terrain::Field& field, Entrance& g) {
     }
     return true;
 }
+
+// Perimeter crossings constrain the fit but carry no area. Integrate the accepted
+// surface with midpoint samples on strips that follow the skewed rear boundary.
+void measure_earthwork(Site& s, const terrain::Field& field) {
+    constexpr float spacing = .25f;
+    const float width = s.width - 2 * Site::strip;
+    const int columns = static_cast<int>(std::ceil(width / spacing));
+    const float dx = width / static_cast<float>(columns);
+    double cut = 0, fill = 0;
+    for (int i = 0; i < columns; ++i) {
+        const float x = (static_cast<float>(i) + .5f) * dx - width / 2;
+        const float depth = s.rear(x) - 2 * Site::strip;
+        const int rows = static_cast<int>(std::ceil(depth / spacing));
+        const float dz = depth / static_cast<float>(rows);
+        const bool at_gate = std::abs(x - s.gate.x) <= s.gate.width / 2;
+        for (int j = 0; j < rows; ++j) {
+            const float run = (static_cast<float>(j) + .5f) * dz;
+            const float z = Site::strip + run;
+            float top = s.level;
+            if (at_gate && run < s.gate.run) {
+                const float step = run / s.gate.run * static_cast<float>(s.gate.steps);
+                top = s.gate.steps ? s.tread(static_cast<int>(std::round(step))).y : s.contact(x, z);
+            }
+            const float volume = (top - height(field, s.at(x, z))) * dx * dz;
+            cut += std::max(-volume, 0.f);
+            fill += std::max(volume, 0.f);
+        }
+    }
+    s.cut = static_cast<float>(cut);
+    s.fill = static_cast<float>(fill);
+}
 } // namespace
 
 Site::Tread Site::tread(int index) const {
@@ -148,17 +179,7 @@ std::optional<Reason> fit(Site& s, const terrain::Field& field, Plan& plan, terr
                 rect(half * (commercial ? .99f : .94f), front + std::max(3.9f, (back - front) * use));
         }
     }
-    if (std::isfinite(best)) {
-        s.cut = s.fill = 0;
-        for (float h : samples) {
-            s.cut += std::max(0.f, h - s.level);
-            s.fill += std::max(0.f, s.level - h);
-        }
-        const float weight =
-            (s.width - 2 * Site::strip) * (s.depth - 2 * Site::strip) / static_cast<float>(samples.size());
-        s.cut *= weight;
-        s.fill *= weight;
-    }
+    if (std::isfinite(best)) measure_earthwork(s, field);
     plan.terrace_ms += std::chrono::duration<double, std::milli>(Clock::now() - choose).count();
     if (!std::isfinite(best)) return Reason::relief;
     return {};

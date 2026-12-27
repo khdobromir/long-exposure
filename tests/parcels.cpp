@@ -53,6 +53,28 @@ void geometry() {
     check(!extract(field, graph).region(box(22, 3, 1, 1)), "acute narrow corridor");
 }
 
+void earthwork() {
+    terrain::Grid grid{32, 32};
+    for (float sign : {-1.f, 1.f}) {
+        std::vector<float> heights(grid.count());
+        // Six half-square-metre triangles meet the centre. Each has mean relief 1/3 m.
+        heights[grid.count() / 2] = sign;
+        terrain::Field field(grid, std::move(heights));
+        Site site{};
+        site.origin = {0, -4 - Site::strip};
+        site.tangent = {1, 0};
+        site.inward = {0, 1};
+        site.width = site.depth = 8 + 2 * Site::strip;
+        site.clearance = 2;
+        site.use = Use::house;
+        Plan plan;
+        check(!fit(site, field, plan, 42) && site.level == 0, "flat foundation around local relief");
+        check(std::abs(site.cut - std::max(sign, 0.f)) < .01f &&
+                  std::abs(site.fill - std::max(-sign, 0.f)) < .01f,
+              "integrate one cubic metre of local relief");
+    }
+}
+
 void corner_collision() {
     terrain::Grid grid{32, 32};
     terrain::Field field(grid, std::vector<float>(grid.count()));
@@ -236,6 +258,7 @@ void check_district() {
 } // namespace
 int main() {
     geometry();
+    earthwork();
     corner_collision();
     oblique_slide();
     check_district();
