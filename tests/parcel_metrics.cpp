@@ -100,6 +100,28 @@ struct Audit {
         if (s.garden &&
             (!(area(*s.garden) > 3) || intersects(*s.garden, q) || plan.map.region(*s.garden) != s.region))
             ++boundaries;
+        // Check the full parcel and garden against the mask with independent projections.
+        const auto check_land = [&](const Quad& shape) {
+            auto grid = plan.map.grid;
+            const Bounds box(shape);
+            if (!grid.contains(box.low.x, box.low.y) || !grid.contains(box.high.x, box.high.y)) {
+                ++boundaries;
+                return;
+            }
+            for (int z = static_cast<int>(box.low.y + grid.half_z());
+                 static_cast<float>(z) < box.high.y + grid.half_z(); ++z)
+                for (int x = static_cast<int>(box.low.x + grid.half_x());
+                     static_cast<float>(x) < box.high.x + grid.half_x(); ++x) {
+                    const auto& cell = plan.map.at(x, z);
+                    if (cell.kind == Land::free && cell.region == s.region) continue;
+                    const Vector2 a{static_cast<float>(x) - grid.half_x(),
+                                    static_cast<float>(z) - grid.half_z()};
+                    if (intersects(shape, {a, a + Vector2{1, 0}, a + Vector2{1, 1}, a + Vector2{0, 1}}))
+                        ++encroachment;
+                }
+        };
+        check_land(q);
+        if (s.garden) check_land(*s.garden);
         const auto bounds = Bounds(q);
         for (const auto& other : plan.sites) {
             if (&other == &s) break;
@@ -115,7 +137,9 @@ struct Audit {
                 access += intersects(*other.garden, s.approach());
             }
             foot_overlap += intersects(s.footprint, other.footprint);
-            if (intersects(q, other.approach()) || intersects(s.approach(), other.shape())) ++access;
+            if (intersects(q, other.approach()) || intersects(s.approach(), other.shape()) ||
+                intersects(s.approach(), other.approach()))
+                ++access;
         }
         const auto gate = s.at(s.gate.x, -s.clearance);
         float nearest = roads::blocked;
@@ -156,6 +180,20 @@ struct Audit {
             std::abs(previous - s.level - tuning::eye) > .001f || s.gate.width < 1.09f ||
             (s.vehicle && (streets::pedestrian(route.kind) || route.kind == Class::tram)))
             ++access;
+        const auto rise = std::abs(s.level - s.gate.height);
+        const float steps = static_cast<float>(s.gate.steps);
+        if (!(s.gate.run > 0) || steps < 0) ++access;
+        if (steps > 0) {
+            if (s.vehicle || rise > .18001f * steps || s.gate.run < .31f * steps) ++access;
+        } else if (rise > (s.vehicle ? .125f : .21f) * s.gate.run + .00001f)
+            ++access;
+        for (int i = 0; i < 140 && local().y > -s.clearance; ++i) {
+            walker.update({.back = true}, .05f, true, {}, &field);
+            const float h = walker.view().position.y;
+            if (std::abs(h - previous) > .09f) ++surface;
+            previous = h;
+        }
+        if (local().y > -s.clearance || std::abs(local().x - s.gate.x) > .05f) ++access;
         for (Id i = s.first_wall; i < s.first_wall + s.wall_count; ++i) {
             const auto& w = plan.walls.at(i);
             if (!std::isfinite(w.exposure()) || w.exposure() > 2.551f ||

@@ -17,6 +17,13 @@ Quad box(float x, float z, float w, float h) {
     return {{{x, z}, {x + w, z}, {x + w, z + h}, {x, z + h}}};
 }
 void geometry() {
+    terrain::Section preview;
+    preview.positions = {0, 0, 0, 0, 0, 1, 1, 0, 0};
+    preview.normals = {0, 1, 0, 0, 1, 0, 0, roads::blocked, 0};
+    preview.indices = {0, 1, 2};
+    survey::Coverage audit;
+    audit.add(preview, false);
+    check(audit.invalid && audit.area == 0, "nonfinite preview normal");
     const auto a = box(-3, -3, 6, 6);
     check(valid(a) && !valid(box(0, 0, -1, 1)) && !valid(box(0, 0, 0.00001f, 5)), "winding and duplicates");
     auto bow = a;
@@ -138,6 +145,13 @@ void walk(terrain::Field& field, Plan p) {
         }
         check(view().y >= s.gate.run + .55f && std::abs(last - s.level - tuning::eye) < .0001f,
               "walk to platform");
+        for (int i = 0; i < 80 && view().y > -s.clearance; ++i) {
+            observer.update({.back = true}, i % 2 ? .03f : .07f, true, {}, &field);
+            float h = observer.view().position.y;
+            check(std::abs(h - last) < .155f, "smooth return to street");
+            last = h;
+        }
+        check(view().y <= -s.clearance && std::abs(view().x - s.gate.x) < .01f, "exit through gate");
         if (s.peak < 1) continue;
         const auto q = s.at(0, s.depth - 1);
         if (std::abs(field.sample(q.x, q.y).height - s.level) < .65f) continue;
@@ -159,13 +173,23 @@ void check_district() {
     const auto& field = surface.field;
     auto p = develop(field, d, 42);
     const auto again = develop(field, d, 42);
-    check(p.sites.size() == again.sites.size() && !p.rejected.empty(), "repeat and rejection");
+    check(p.sites.size() == again.sites.size() && !p.rejected.empty() && p.walls.size() == again.walls.size(),
+          "repeat and rejection");
+    for (Id i = 0; i < p.walls.size(); ++i) {
+        const auto& a = p.walls[i];
+        const auto& b = again.walls[i];
+        check(a.a == b.a && a.b == b.b && a.inside_a == b.inside_a && a.inside_b == b.inside_b &&
+                  a.outside_a == b.outside_a && a.outside_b == b.outside_b,
+              "repeat wall geometry");
+    }
     int west = 0, east = 0, tram = 0, lanes = 0, landings = 0, paths = 0, steps = 0;
     for (Id i = 0; i < p.sites.size(); ++i) {
         const auto& s = p.sites[i];
         const auto& other = again.sites[i];
         check(s.id == other.id && s.shape() == other.shape() && s.level == other.level &&
-                  s.footprint == other.footprint && s.gate.steps == other.gate.steps,
+                  s.footprint == other.footprint && s.garden == other.garden && s.region == other.region &&
+                  s.approach() == other.approach() && s.gate.steps == other.gate.steps &&
+                  s.gate.run == other.gate.run && s.gate.height == other.gate.height,
               "repeat subdivision");
         auto kind = d.graph.edges.at(s.edge).kind;
         west += s.level > 18 && s.origin.x < 0;

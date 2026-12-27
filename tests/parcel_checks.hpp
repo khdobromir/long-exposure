@@ -24,12 +24,18 @@ struct Coverage {
         triangles += mesh.indices.size() / 3;
         bytes += (mesh.positions.size() + mesh.normals.size()) * sizeof(float) +
                  mesh.indices.size() * sizeof(unsigned short);
-        if (!count_area) return;
+        const auto finite = [](float x) { return std::isfinite(x); };
+        if (mesh.positions.size() != mesh.normals.size() || mesh.positions.size() % 3 ||
+            mesh.indices.size() % 3 || !std::ranges::all_of(mesh.positions, finite) ||
+            !std::ranges::all_of(mesh.normals, finite)) {
+            ++invalid;
+            return;
+        }
         for (std::size_t i = 0; i < mesh.indices.size(); i += 3) {
             auto a = vertex(i), b = vertex(i + 1), c = vertex(i + 2);
             const auto normal = Vector3CrossProduct(b - a, c - a);
             if (!std::isfinite(normal.x + normal.y + normal.z) || normal.y < -.0001f) ++invalid;
-            area += normal.y * .5;
+            if (count_area) area += normal.y * .5;
         }
     }
 };
