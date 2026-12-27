@@ -23,7 +23,7 @@ struct Parameters {
     float grade{0.42f}, excess{3}, cross{2};
     float max_cross{0.65f}, max_cut{2.1f};
     float setback{2}, boundary{0.5f};
-    int budget{160000};
+    int budget{76000};
 };
 
 struct Disc {
