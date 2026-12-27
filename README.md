@@ -2,7 +2,9 @@
 
 An experimental first-person photography game set in a fictional contemporary Japanese city. See [the vision](docs/VISION.md) for the creative direction.
 
-**Stage 1A — spatial graybox and camera.** Explore a fixed 180 × 180 m hillside district on foot or from above. Start between detached houses facing downhill toward the city. Follow the wires to the tram street, turn east, then climb the narrow paved cut at X ≈ 15 m to return to the crest. At the middle cross street, look downhill over the low parapet beside the cut. For the original rotating primitives and shader check, launch with `--reference`.
+**Stage 1B.1 — procedural terrain.** Start on the western hillside of a 400 × 400 m coastal district. Look across the valley toward the secondary hill, or descend north to the protected plain. The terrain is bare so that lighting, contours and grade can be inspected before any streets or buildings are generated. See [terrain](docs/TERRAIN.md) for generation, tuning and sampling.
+
+**Stage 1A.1 comparison scene.** Use `--graybox` to explore a fixed 180 × 180 m hillside district on foot or from above. Start between detached houses facing downhill toward the city. Follow the wires to the tram street, turn east, then climb the narrow paved cut at X ≈ 15 m to return to the crest. At the middle cross street, look downhill over the low parapet beside the cut. For the original rotating primitives and shader check, launch with `--reference`.
 
 This is a scale, navigation and composition prototype. There are no interiors, moving trams, photography mechanics, weather or simulation of the wider city.
 
@@ -22,7 +24,13 @@ cmake --preset debug
 cmake --build --preset debug
 ctest --preset debug
 ./build/debug/long-exposure
+./build/debug/long-exposure --terrain
+./build/debug/long-exposure --terrain --seed 42
+./build/debug/long-exposure --graybox
+./build/debug/long-exposure --reference
 ```
+
+Choose one scene per launch. Terrain is the default and accepts an optional decimal `--seed` from 0 to 4294967295 (default 42).
 
 Substitute `release`, `relwithdebinfo` or `sanitized` for `debug` throughout. The last preset builds Debug with AddressSanitizer and UndefinedBehaviorSanitizer for project code (GCC/Clang, supported runtimes required). Each preset uses Ninja and writes `compile_commands.json` under `build/<preset>/`. For a separate Clang build on Linux:
 
@@ -46,15 +54,19 @@ Windows is a secondary, unverified target. Use the same Ninja presets in a C++26
 | Q / E | Descend / ascend in aerial mode (120 m above local grade maximum) |
 | R | Reset to the downhill walking view |
 | F1 | Release the cursor and pause exploration / recapture and resume |
-| F3 | Toggle the frame and camera overlay (initially visible) |
+| F2 | Terrain only. Cycle shaded, elevation, slope and normal views |
+| F3 | Toggle frame, scene and camera diagnostics (initially visible) |
+| F4 | Terrain only. Toggle 2 m minor and 10 m major contours |
+| F5 / F6 | Terrain only. Regenerate with next / previous seed, wrapping at the limits |
+| F7 | Terrain only. Toggle ridge, valley and protected region markers |
 | F8 | Toggle uncapped diagnostics for at most 10 seconds, with VSync requested off and stats visible |
 | F11 | Switch between windowed and fullscreen |
 | V | Toggle requested VSync outside benchmark mode (on initially); the normal cap remains active |
 | Esc or close window | Quit |
 
-The resizable window requests 1280×720. The normal focused limit is 60 FPS. Losing focus releases capture, clears movement, pauses updates, ends benchmarking and lowers the limit to 10 FPS. Settings do not persist. Reference mode uses only the diagnostics, window and quit controls.
+The resizable window requests 1280×720. The normal focused limit is 60 FPS. Losing focus releases capture, clears movement, pauses updates, ends benchmarking and lowers the limit to 10 FPS. Settings do not persist. Terrain hotkeys require active capture. Reference mode uses only the diagnostics, window and quit controls.
 
-One unit is one metre. +Y is up, +X east, −Z downhill (north). Walking uses a 1.65 m eye height, 2 m/s normally and 4 m/s fast. Ground movement accelerates at 40 m/s² and brakes at 100 m/s². Hold Ctrl on foot to position the camera directly and stop as soon as you release the direction keys. Flight uses 6 and 16 m/s. Precision is 0.45 m/s in either mode. Diagonal input is normalized and looking up never slows walking. See [architecture](docs/ARCHITECTURE.md) for collision and projection conventions.
+One unit is one metre. +Y is up, +X east, −Z north (generally downhill). Walking uses a 1.65 m eye height, 2 m/s normally and 4 m/s fast. Ground movement accelerates at 40 m/s² and brakes at 100 m/s². Hold Ctrl on foot to position the camera directly and stop as soon as you release the direction keys. Flight uses 6 and 16 m/s. Precision is 0.45 m/s in either mode. Diagonal input is normalized and looking up never slows walking. See [architecture](docs/ARCHITECTURE.md) for collision and projection conventions.
 
 ## Graphics checks and limitations
 
@@ -66,9 +78,11 @@ cmake --build --preset debug
 ctest --preset debug -V
 ```
 
-The render test opens a hidden window, loads staged shaders from a different working directory and samples both the reference cube and the district. Use `-DLE_GRAPHICS_TESTS=OFF` to return to display-free tests. Missing shaders must stop the corresponding scene from starting.
+The render test opens a hidden window, loads staged shaders from a different working directory and samples the reference cube, the district and the terrain across visualization modes and rebuilds. Use `-DLE_GRAPHICS_TESTS=OFF` to return to display-free tests. Missing shaders must stop the corresponding scene from starting.
 
-For a manual pass, walk the loop, slide along a plinth, try the wheel and reset, then fly over a roof and descend onto it. Tab back and verify the original view. Test F1, focus loss while moving, resize, F11, Esc and `./build/debug/long-exposure --reference`. Hide F3 for composition captures and keep validation files under `build/validation/stage-1a/`, not in source control.
+For a terrain pass, inspect the plain and both ridges, cycle F2, toggle contours and features, then compare F5 and F6 from the same aerial position. Return with Tab and check 1.65 m above ground. Keep captures and measurements in `build/validation/stage-1b1/`.
+
+For `--graybox`, walk the loop, slide along a plinth, try the wheel and reset, then fly over a roof and descend onto it. Tab back and verify the original view. Test F1, focus loss while moving, resize, F11, Esc and `./build/debug/long-exposure --reference`. Hide F3 for composition captures and keep validation files under `build/validation/stage-1a/`, not in source control.
 
 For timing, use Release at 1920×1080. Check the renderer at startup. Hold the same view for several seconds, note the cap and VSync hint, then compare V and a short F8 run. Repeat above the roofs. F3 reports the last wall-clock frame interval, rolling mean and p95 (up to 120 frames), not CPU work or GPU execution time. These intervals include presentation stalls and limiter sleep. The mesh and triangle totals describe submissions, not measured GPU draw calls or visible pixels.
 
@@ -76,4 +90,4 @@ For timing, use Release at 1920×1080. Check the renderer at startup. Hold the s
 - Wayland does not expose global window positions. GLFW may warn when raylib tries to center the window or identify a monitor. Tiling, fullscreen placement and minimize notifications are compositor-dependent.
 - On this Mesa 26.3.3 system, LeakSanitizer reported 128 bytes during native Wayland EGL initialization, also reproduced with just `InitWindow`/`CloseWindow`. With the optional render test enabled, `XDG_SESSION_TYPE=x11 ctest --preset sanitized` ran cleanly under XWayland with leak detection still on.
 - The compositor can override presentation timing. On a hidden Hyprland workspace the XWayland fullscreen test ran at about 15 FPS with VSync requested, versus about 60 with VSync off and the limiter on. Compare on a visible desktop before inferring GPU headroom.
-- Collision uses conservative boxes, including the pitched roof envelope. Rails, paint and cables are visual only. Beyond the playable boundary the city is silhouette scenery, not traversable blocks.
+- Graybox collision uses conservative boxes, including the pitched roof envelope. Rails, paint and cables are visual only. Beyond the playable boundary the city is silhouette scenery, not traversable blocks.
