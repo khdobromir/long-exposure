@@ -1,5 +1,7 @@
 #include "terrain.hpp"
 
+#include <raymath.h>
+
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -29,8 +31,21 @@ Vector3 Sample::normal() const {
     return {-dx * scale, scale, -dz * scale};
 }
 
-Field::Field(Grid grid, std::vector<float> heights) : grid_(grid), heights_(std::move(heights)) {
+Field::Field(Grid grid, std::vector<float> heights, std::span<const streets::Stairway> stairs)
+    : grid_(grid), heights_(std::move(heights)), stairs_(stairs.begin(), stairs.end()) {
     if (heights_.size() != grid.count()) throw std::invalid_argument("Wrong terrain sample count");
+    if (!stairs.empty()) {
+        if (grid.spacing != 1 || stairs.size() > 255) throw std::invalid_argument("Invalid stair grid");
+        stair_at_.resize(grid.count());
+        for (std::size_t i = 0; i < stairs.size(); ++i) {
+            streets::foundation(stairs[i], grid, [&](int k, int j, std::optional<float> bed) {
+                const auto index = static_cast<std::size_t>(j) * static_cast<std::size_t>(grid.nx + 1) +
+                                   static_cast<std::size_t>(k);
+                stair_at_[index] = static_cast<std::uint8_t>(i + 1);
+                if (bed) heights_[index] = *bed;
+            });
+        }
+    }
     minimum_ = maximum_ = heights_.front();
     for (float h : heights_) {
         if (!std::isfinite(h)) throw std::invalid_argument("Non-finite terrain");
@@ -57,6 +72,21 @@ Sample Field::sample(float x, float z) const {
     }
     const float d = vertex(i + 1, j + 1);
     return {d + (1 - u) * (c - d) + (1 - v) * (b - d), (d - c) / grid_.spacing, (d - b) / grid_.spacing};
+}
+
+float Field::ground(float x, float z) const {
+    const float h = sample(x, z).height;
+    if (stair_at_.empty() || !grid_.contains(x, z)) return h;
+    const auto i = static_cast<std::size_t>(x + grid_.half_x()),
+               j = static_cast<std::size_t>(z + grid_.half_z());
+    const auto id = stair_at_[j * static_cast<std::size_t>(grid_.nx + 1) + i];
+    if (!id) return h;
+    const auto& stair = stairs_[id - 1];
+    const auto v = Vector2{x, z} - stair.start;
+    const float s = Vector2DotProduct(v, stair.axis);
+    const float side = std::abs(v.x * stair.axis.y - v.y * stair.axis.x) - 0.5f * stair.width;
+    const float outside = std::max({-s - stair.pad, s - stair.run() - stair.pad, side});
+    return std::lerp(stair.height(s), h, std::clamp(outside / 0.65f, 0.f, 1.f));
 }
 
 namespace {

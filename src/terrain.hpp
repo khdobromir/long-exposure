@@ -1,6 +1,6 @@
 #pragma once
 
-#include <raylib.h>
+#include "stairs.hpp"
 
 #include <array>
 #include <cstdint>
@@ -30,7 +30,7 @@ struct Sample {
 
 class Field {
 public:
-    Field(Grid grid, std::vector<float> heights);
+    Field(Grid grid, std::vector<float> heights, std::span<const streets::Stairway> stairs = {});
     Grid grid() const { return grid_; }
     float minimum() const { return minimum_; }
     float maximum() const { return maximum_; }
@@ -39,11 +39,17 @@ public:
                         static_cast<std::size_t>(i)];
     }
     Sample sample(float x, float z) const;
+    float ground(float x, float z) const;
+    std::size_t contact_bytes() const {
+        return stair_at_.capacity() + stairs_.capacity() * sizeof(streets::Stairway);
+    }
 
 private:
     Grid grid_;
     std::vector<float> heights_;
     float minimum_, maximum_;
+    std::vector<streets::Stairway> stairs_;
+    std::vector<std::uint8_t> stair_at_;
 };
 
 // A cubic X profile along Z with a smooth rise and fall in amplitude.

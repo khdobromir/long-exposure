@@ -144,7 +144,7 @@ int limit_grades(const terrain::Field& original, const Graph& graph, std::span<f
 } // namespace
 
 Surface integrate(const terrain::Field& original, const Graph& graph, const terrain::Landscape& land,
-                  const Settings& settings) {
+                  const Settings& settings, std::span<const streets::Stairway> stairs) {
     const auto grid = original.grid();
     const auto size = grid.count();
     std::vector<Projection> samples(size);
@@ -196,12 +196,13 @@ Surface integrate(const terrain::Field& original, const Graph& graph, const terr
         }
     }
     const int violations = limit_grades(original, graph, heights, land.foot, settings.routing.max_cut);
+    terrain::Field field(grid,std::move(heights),stairs);
     for (int j = 0; j <= grid.nz; ++j)
         for (int i = 0; i <= grid.nx; ++i) {
             const auto index = static_cast<Id>(j * (grid.nx + 1) + i);
-            pavement[index].change = heights[index] - original.vertex(i, j);
+            pavement[index].change = field.vertex(i,j) - original.vertex(i, j);
         }
-    return {terrain::Field(grid, std::move(heights)), std::move(pavement), violations};
+    return {std::move(field), std::move(pavement), violations};
 }
 
 std::vector<RoadMesh> extract_roads(const Surface& surface, std::span<terrain::Section> sections) {

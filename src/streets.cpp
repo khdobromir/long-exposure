@@ -365,6 +365,11 @@ struct Builder {
                         break;
                     }
                 }
+                foundation(*stairs, field.grid(), [&](int x, int z, std::optional<float> h) {
+                    if (h && (std::abs(field.vertex(x, z) - *h) > 2.1f ||
+                              static_cast<float>(z) - field.grid().half_z() <= terrain::coast.foot))
+                        free = false;
+                });
                 if (!free) {
                     stairs.reset();
                     continue;

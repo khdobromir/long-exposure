@@ -1,3 +1,4 @@
+#include "exploration.hpp"
 #include "streets.hpp"
 #include "road_geometry.hpp"
 #include "road_surface.hpp"
@@ -32,6 +33,70 @@ void directions() {
         if (slope < 0.01f) check(g.axis.x > 0.9f && g.hillside == 0, "Flat corridor");
         if (slope == 0.11f) check(g.hillside > 0 && g.hillside < 1, "Field transition");
         if (slope > 0.2f) check(std::abs(g.axis.x) < 1e-5f && g.hillside == 1, "Contour tangent");
+    }
+}
+void climb(const terrain::Field& field, const Stairway& s) {
+    for (float side : {0.f, 0.49f * s.width, -0.49f * s.width}) {
+        float last = s.low;
+        for (float t = -s.pad; t <= s.run() + s.pad; t += 0.04f) {
+            auto p = s.at(t, side);
+            const float h = field.ground(p.x, p.y);
+            check(std::abs(h - s.height(t)) < 0.0001f && h >= last - 0.0001f && h - last < 0.032f &&
+                      field.sample(p.x, p.y).height < h,
+                  "Contact or terrain protrusion");
+            last = h;
+        }
+    }
+    for (float sign : {-1.f, 1.f}) {
+        const auto start = s.at(sign > 0 ? -2 : s.run() + 2);
+        Observer player(field,
+                        {{start.x, 0, start.y}, std::atan2(s.axis.x * sign, -s.axis.y * sign) * RAD2DEG});
+        const auto step = [&](Input input) {
+            const auto was = player.view().position;
+            player.update(input, 1.f / 60, true, {}, &field);
+            const auto p = player.view().position;
+            check(std::abs(field.ground(p.x, p.z) + tuning::eye - p.y) < 0.0001f &&
+                      std::abs(was.y - p.y) < 0.07f,
+                  "Stair movement discontinuity");
+        };
+        for (int i = 0; i < 60; ++i)
+            step({.forward = true, .precise = true});
+        for (int i = 0; i < 120; ++i)
+            step({.forward = true});
+        for (int i = 0; i < 10; ++i)
+            step({});
+        const auto stop = player.view().position;
+        step({});
+        check(player.view().position == stop, "Drift on stop");
+        for (int i = 0; i < 30; ++i)
+            step({.back = true});
+        for (int i = 0; i < static_cast<int>(15 * s.run()) + 50; ++i)
+            step({.forward = true, .fast = true});
+        const auto p = player.view().position;
+        const float distance = Vector2DotProduct(Vector2{p.x, p.z} - s.start, s.axis);
+        check(sign > 0 ? distance > s.run() : distance < 0, "Failed to cross flights");
+    }
+    const auto mid = s.at(s.run() / 2);
+    Observer player(field, {{mid.x, 0, mid.y}, 0});
+    const auto saved = player.view().position;
+    player.update({.toggle = true}, 0.1f, true, {}, &field);
+    const auto other = terrain::generate(43);
+    player.resettle(other);
+    player.resettle(field);
+    player.update({.toggle = true}, 0.1f, true, {}, &field);
+    player.update({}, 0.1f, true, {}, &field);
+    check(!player.aerial() && player.view().position == saved, "Saved stair position");
+    player.resettle(other);
+    check(player.view().position.y == other.sample(mid.x, mid.y).height + tuning::eye,
+          "Stale walking height");
+    for (float t = 0; t < s.run(); t += 0.5f) {
+        float last = s.height(t);
+        for (float u = 0; u < 2; u += 0.02f) {
+            auto p = s.at(t, u);
+            auto h = field.ground(p.x, p.y);
+            check(std::abs(last - h) < 0.055f, "Side step");
+            last = h;
+        }
     }
 }
 } // namespace
@@ -91,7 +156,23 @@ int main() {
           "Disconnected destinations");
     check(!fit_stairs({{}, 0}, {{1, 0}, 10}, 2) && !fit_stairs({{}, 0}, {{20, 0}, 0}, 2),
           "Infeasible stairs");
+    const auto surface = roads::integrate(f, g, terrain::coast, {}, d.stairs);
+    const auto mesh = build_stairs(d.stairs);
+    check(!mesh.indices.empty() && mesh.positions.size() == mesh.normals.size(), "Stair mesh");
+    for (Id i = 0; i < mesh.indices.size(); i += 3) {
+        const auto position = [&](Id j, const std::vector<float>& data) {
+            const auto k = 3u * mesh.indices.at(j);
+            return Vector3{data.at(k), data.at(k + 1), data.at(k + 2)};
+        };
+        auto a = position(i, mesh.positions), b = position(i + 1, mesh.positions),
+             c = position(i + 2, mesh.positions);
+        auto normal = position(i, mesh.normals);
+        check(std::abs(Vector3Length(normal) - 1) < 1e-4f &&
+                  Vector3DotProduct(Vector3CrossProduct(b - a, c - a), normal) > 0 && normal.y >= -0.0001f,
+              "Invalid stair winding");
+    }
     for (const auto& s : d.stairs) {
+        climb(surface.field, s);
         float rise = s.level(1) - s.low;
         check(s.height(0) == s.low && s.height(s.run()) == s.high && s.tread >= 0.25f && s.tread <= 0.4f &&
                   rise >= 0.12999f && rise <= 0.19001f,

@@ -65,7 +65,7 @@ void settle(Vector3& p, bool flying, const terrain::Field& field) {
     const float z = std::max(0.f, grid.half_z() - tuning::radius);
     p.x = std::clamp(p.x, -x, x);
     p.z = std::clamp(p.z, -z, z);
-    const float floor = field.sample(p.x, p.z).height;
+    const float floor = field.ground(p.x, p.z);
     p.y = flying ? std::clamp(p.y, floor + tuning::radius, floor + tuning::ceiling) : floor + tuning::eye;
 }
 

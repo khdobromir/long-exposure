@@ -22,7 +22,8 @@ struct RoadMesh {
 };
 
 Surface integrate(const terrain::Field& original, const Graph& graph,
-                  const terrain::Landscape& land = terrain::coast, const Settings& settings = {});
+                  const terrain::Landscape& land = terrain::coast, const Settings& settings = {},
+                  std::span<const streets::Stairway> stairs = {});
 // Transfer whole triangles (including shoulders) from terrain batches, preserving contact exactly.
 std::vector<RoadMesh> extract_roads(const Surface& surface, std::span<terrain::Section> sections);
 } // namespace roads

@@ -1,6 +1,8 @@
 #pragma once
 
-#include "stairs.hpp"
+#include "roads.hpp"
+
+#include <optional>
 
 namespace streets {
 using roads::Class;
@@ -16,6 +18,9 @@ constexpr roads::Design stair{2.1f, 0.4f, 0.76f, 0, 0};
 constexpr bool pedestrian(Class kind) {
     return kind == Class::passage || kind == Class::stair;
 }
+
+std::optional<Stairway> fit_stairs(Point bottom, Point top, float width);
+terrain::Section build_stairs(std::span<const Stairway> stairs);
 
 struct Guidance {
     Vector2 axis;
