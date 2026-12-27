@@ -5,6 +5,10 @@
 #include <array>
 #include <span>
 
+namespace terrain {
+class Field;
+}
+
 namespace district {
 constexpr float limit = 90;
 // North to south: tram plain, lower incline, cross street, upper incline, crest.
@@ -20,7 +24,7 @@ namespace tuning {
 constexpr float eye = 1.65f, radius = 0.3f, ceiling = 120;
 constexpr float walk = 2, fast = 4, precision = 0.45f, fly = 6, fly_fast = 16;
 constexpr float acceleration = 40, braking = 100; // ground, metres per second squared
-constexpr float sensitivity = 0.11f; // degrees per mouse unit
+constexpr float sensitivity = 0.11f;              // degrees per mouse unit
 constexpr float fov = 60, min_fov = 20, max_fov = 85;
 } // namespace tuning
 
@@ -39,7 +43,11 @@ struct Input {
 
 class Observer {
 public:
-    void update(Input input, float seconds, bool active, std::span<const BoundingBox> obstacles);
+    Observer() = default;
+    explicit Observer(const terrain::Field& field);
+    void resettle(const terrain::Field& field);
+    void update(Input input, float seconds, bool active, std::span<const BoundingBox> obstacles,
+                const terrain::Field* field = nullptr);
     [[nodiscard]] const View& view() const { return view_; }
     [[nodiscard]] bool aerial() const { return aerial_; }
     [[nodiscard]] float speed() const { return speed_; }

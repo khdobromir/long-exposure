@@ -1,4 +1,5 @@
 #include "exploration.hpp"
+#include "terrain.hpp"
 
 #include <raymath.h>
 
@@ -58,6 +59,16 @@ void clip_slope(Vector3 p, Vector3& next, bool flying, Vector3 low, Vector3 high
     next.y = eye_height(entry, p.y, flying);
 }
 
+void settle(Vector3& p, bool flying, const terrain::Field& field) {
+    const auto grid = field.grid();
+    const float x = std::max(0.f, grid.half_x() - tuning::radius);
+    const float z = std::max(0.f, grid.half_z() - tuning::radius);
+    p.x = std::clamp(p.x, -x, x);
+    p.z = std::clamp(p.z, -z, z);
+    const float floor = field.sample(p.x, p.z).height;
+    p.y = flying ? std::clamp(p.y, floor + tuning::radius, floor + tuning::ceiling) : floor + tuning::eye;
+}
+
 void move(Vector3& p, Vector3 delta, bool flying, std::span<const BoundingBox> boxes) {
     using namespace tuning;
     constexpr float edge = district::limit - radius;
@@ -102,7 +113,18 @@ Vector3 View::direction() const {
     return forward;
 }
 
-void Observer::update(Input input, float seconds, bool active, std::span<const BoundingBox> obstacles) {
+Observer::Observer(const terrain::Field& field) {
+    view_ = {{-79, 0, 115}, 35, -14};
+    resettle(field);
+}
+
+void Observer::resettle(const terrain::Field& field) {
+    settle(view_.position, aerial_, field);
+    if (aerial_) settle(ground_.position, false, field);
+}
+
+void Observer::update(Input input, float seconds, bool active, std::span<const BoundingBox> obstacles,
+                      const terrain::Field* field) {
     using namespace tuning;
     const float dt = std::clamp(seconds, 0.0f, 0.1f);
     speed_ = 0;
@@ -111,7 +133,7 @@ void Observer::update(Input input, float seconds, bool active, std::span<const B
         return;
     }
     if (input.reset) {
-        *this = Observer{};
+        *this = field ? Observer(*field) : Observer{};
         return;
     }
     if (input.toggle && !returning_) {
@@ -152,7 +174,11 @@ void Observer::update(Input input, float seconds, bool active, std::span<const B
     const auto previous = view_.position;
     const auto advance = [&](Vector3 delta) {
         const auto start = view_.position;
-        move(view_.position, delta, aerial_, obstacles);
+        if (field) {
+            view_.position += delta;
+            settle(view_.position, aerial_, *field);
+        } else
+            move(view_.position, delta, aerial_, obstacles);
         const auto actual = view_.position - start;
         for (auto axis : {&Vector3::x, &Vector3::y, &Vector3::z}) {
             if (std::abs(delta.*axis - actual.*axis) > 0.0001f) velocity_.*axis = 0;

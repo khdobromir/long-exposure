@@ -1,4 +1,5 @@
 #include "terrain.hpp"
+#include "exploration.hpp"
 
 #include <raymath.h>
 
@@ -93,6 +94,58 @@ void generation() {
     check(variation / 160801 > 0.4, "Seed has little effect");
 }
 
+void observer() {
+    // y = 60 + x/10 + z/5
+    Field field({1, 1, 400}, {0, 40, 80, 120});
+    Field raised({1, 1, 400}, {10, 50, 90, 130});
+    Observer player(field);
+    const auto spawn = player.view();
+    const auto step = [&](Input input, int frames = 1) {
+        for (int i = 0; i < frames; ++i) {
+            player.update(input, 0.1f, true, {}, &field);
+            auto [x, y, z] = player.view().position;
+            const float floor = 60 + x / 10 + z / 5;
+            check(field.grid().contains(x, z) &&
+                      (player.aerial() ? y >= floor + 0.299f : near(y, floor + 1.65f)),
+                  "Lost terrain contact or clearance");
+        }
+    };
+    step({.forward = true, .mouse = {-spawn.yaw / tuning::sensitivity, 0}});
+    step({.forward = true}, 9);
+    auto downhill = player.view().position;
+    check(near(downhill.z, spawn.position.z - 1.95f) && downhill.y < spawn.position.y, "Downhill pace");
+    step({.right = true, .precise = true}, 10);
+    auto stop = player.view().position;
+    step({});
+    check(player.view().position == stop && stop.y > downhill.y && near(stop.x, downhill.x + 0.45f),
+          "Cross slope precision");
+    step({.back = true, .right = true, .wheel = 1}, 10);
+    auto saved = player.view();
+    check(saved.position.z > stop.z && saved.position.x > stop.x && saved.position.y > stop.y,
+          "Diagonal climb");
+    player.resettle(raised);
+    check(near(player.view().position.y, saved.position.y + 10) &&
+              player.view().position.x == saved.position.x,
+          "Ground regeneration");
+    player.resettle(field);
+    step({.toggle = true});
+    step({.right = true, .down = true, .fast = true}, 22);
+    const auto airborne = player.view().position;
+    player.resettle(raised);
+    check(player.aerial() && player.view().position.x == airborne.x &&
+              player.view().position.z == airborne.z && near(player.view().position.y, airborne.y + 10),
+          "Airborne regeneration");
+    player.update({.toggle = true}, 0.1f, true, {}, &raised);
+    player.resettle(field);
+    step({}, 4);
+    check(!player.aerial() && player.view().position == saved.position && player.view().fov == saved.fov,
+          "Return during regeneration");
+    step({.back = true, .fast = true}, 300);
+    check(player.view().position.z > 199 && player.speed() == 0, "Ground boundary");
+    step({.reset = true});
+    check(player.view().position == spawn.position, "Terrain reset");
+}
+
 void geometry() {
     auto field = generate(42);
     auto sections = build_sections(field);
@@ -137,4 +190,5 @@ int main() {
     queries();
     generation();
     geometry();
+    observer();
 }
