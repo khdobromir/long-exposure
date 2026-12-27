@@ -94,6 +94,13 @@ int main() {
     // Two consecutive near-limit turns at the valley exit need accurate fillet sampling.
     const auto tight = terrain::generate(61);
     topology(roads::generate(tight), tight);
+    const auto detour = terrain::generate(305);
+    const auto network = roads::generate(detour);
+    const auto ridge = network.anchors[west];
+    check(network.unresolved() == 0 && network.graph.connected(ridge.node, network.anchors[overlook].node) &&
+              Vector2Distance(network.graph.nodes.at(ridge.node).site.xz, ridge.target) <
+                  .4f * terrain::coast.curves.front().width,
+          "Western frontage outside the destination region");
     Settings constrained;
     constrained.routing.budget = 1;
     const auto failed = roads::generate(field, terrain::coast, constrained);

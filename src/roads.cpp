@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <optional>
 #include <stdexcept>
 #include <utility>
 
@@ -201,25 +202,31 @@ struct Builder {
     }
 
     // Favor a low grade through the junction and leave useful frontage on both sides.
-    Port junction(Id id, Vector2 target) {
+    Id junction_sample(std::span<const Point> line, Vector2 target, float range) {
         const auto start = Clock::now();
-        const auto& line = graph.edges.at(id).line;
         float best = blocked;
-        Port port;
+        Id sample = missing;
         for (Id i = 1; i + 1 < line.size(); ++i) {
             const auto p = line[i];
             if (Vector2Distance(p.xz, line.front().xz) < 20 || Vector2Distance(p.xz, line.back().xz) < 20)
                 continue;
             const float slope = std::abs(line[i + 1].height - line[i - 1].height) /
                                 Vector2Distance(line[i + 1].xz, line[i - 1].xz);
-            const float score = Vector2Distance(p.xz, target) + 80 * slope;
-            if (score < best) {
+            const float distance = Vector2Distance(p.xz, target);
+            const float score = distance + 80 * slope;
+            if (score < best && distance < range) {
                 best = score;
-                port = {p, missing, id, i};
+                sample = i;
             }
         }
         result.ms.anchors += elapsed(start);
-        return port;
+        return sample;
+    }
+
+    Port junction(Id id, Vector2 target, float range = blocked) {
+        const auto& line = graph.edges.at(id).line;
+        const auto sample = junction_sample(line, target, range);
+        return sample == missing ? Port{} : Port{line[sample], missing, id, sample};
     }
 
     // Rank construction sites in an authored neighborhood, with separated alternatives.
@@ -258,7 +265,7 @@ struct Builder {
         return options;
     }
 
-    bool attempt(Port a, Port b, Class kind, Connection& link) {
+    bool attempt(Port a, Port b, Class kind, Connection& link, const std::optional<Disc>& frontage) {
         const auto design = settings.classes[static_cast<Id>(kind)];
         const Request r{
             terminal(a, design.width), terminal(b, design.width), design, protected_areas, occupied,
@@ -289,6 +296,8 @@ struct Builder {
                 ++result.refinement_rejections;
                 continue;
             }
+            // Try another fork before a valid detour strands an intermediate destination.
+            if (frontage && junction_sample(line, frontage->center, frontage->radius) == missing) break;
             const Id from = commit(a), to = commit(b);
             for (auto point : line)
                 occupied.push_back({point.xz, design.width / 2});
@@ -301,11 +310,13 @@ struct Builder {
         return false;
     }
 
-    Id branch(const char* name, Class kind, const std::vector<Port>& starts, const std::vector<Port>& ends) {
+    Id branch(const char* name, Class kind, const std::vector<Port>& starts, const std::vector<Port>& ends,
+              std::optional<Disc> frontage = {}) {
         auto& link = result.links.emplace_back(Connection{name, Failure::invalid, {}});
         for (auto a : starts)
             for (auto b : ends)
-                if (a.site.height != blocked && b.site.height != blocked && attempt(a, b, kind, link))
+                if (a.site.height != blocked && b.site.height != blocked &&
+                    attempt(a, b, kind, link, frontage))
                     return graph.edges.size() - 1;
         return missing;
     }
@@ -389,18 +400,16 @@ Network generate(const terrain::Field& field, const terrain::Landscape& land, co
     // Reserve room for the eastern approach. Otherwise a cheaper descent can
     // double back through the valley and seal off the opposite hill.
     builder.protected_areas.push_back({graph.nodes[mouth_node].site.xz, 0.3f * channel.width});
-    const Id ascent =
-        builder.branch("Ridge ascent", Class::residential, destination(overlook, 16, 0.98f), forks);
+    const Disc ridge_site{anchors[west].target, .4f * ridge.width};
+    const Id ascent = builder.branch("Ridge ascent", Class::residential, destination(overlook, 16, 0.98f),
+                                     forks, ridge_site);
     builder.protected_areas.pop_back();
     Id western = missing;
     if (ascent != missing) {
         anchors[overlook].node = graph.edges[ascent].from;
-        const auto marker = builder.junction(ascent, anchors[west].target);
-        if (marker.edge != missing &&
-            Vector2Distance(marker.site.xz, anchors[west].target) < 0.4f * ridge.width) {
-            anchors[west].node = builder.commit(marker);
-            western = graph.edges.size() - 1;
-        }
+        const auto marker = builder.junction(ascent, ridge_site.center, ridge_site.radius);
+        anchors[west].node = builder.commit(marker);
+        western = graph.edges.size() - 1;
     }
 
     const Id trunk = graph.nodes[mouth_node].incident.front();
