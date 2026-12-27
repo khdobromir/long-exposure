@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <queue>
 
 namespace streets {
 namespace {
@@ -145,6 +146,53 @@ struct Index {
     }
 };
 
+void relax(const Graph& graph, std::vector<float>& cost, bool walking) {
+    using Entry = std::pair<float, Id>;
+    std::priority_queue<Entry, std::vector<Entry>, std::greater<>> queue;
+    for (Id i = 0; i < cost.size(); ++i)
+        if (std::isfinite(cost[i])) queue.emplace(cost[i], i);
+    while (!queue.empty()) {
+        const auto [distance, id] = queue.top();
+        queue.pop();
+        if (distance > cost[id]) continue;
+        for (Id e : graph.nodes[id].incident) {
+            const auto& edge = graph.edges[e];
+            if (!walking && pedestrian(edge.kind)) continue;
+            const Id next = edge.from == id ? edge.to : edge.from;
+            const float candidate = distance + edge.distance;
+            if (candidate >= cost[next]) continue;
+            cost[next] = candidate;
+            queue.emplace(candidate, next);
+        }
+    }
+}
+
+float offset(const Graph& graph, Port port) {
+    const auto& line = graph.edges[port.edge].line;
+    float length = 0;
+    for (Id i = 1; i <= port.sample; ++i)
+        length +=
+            std::hypot(Vector2Distance(line[i - 1].xz, line[i].xz), line[i].height - line[i - 1].height);
+    return length;
+}
+
+std::vector<float> from_port(const Graph& graph, Port a) {
+    const auto& edge = graph.edges[a.edge];
+    std::vector<float> cost(graph.nodes.size(), blocked);
+    cost[edge.from] = offset(graph, a);
+    cost[edge.to] = edge.distance - cost[edge.from];
+    relax(graph, cost, true);
+    return cost;
+}
+
+float distance_to(const Graph& graph, std::span<const float> cost, Port a, Port b) {
+    const auto& edge = graph.edges[b.edge];
+    const float s = offset(graph, b);
+    float best = std::min(cost[edge.from] + s, cost[edge.to] + (edge.distance - s));
+    if (a.edge == b.edge) best = std::min(best, std::abs(offset(graph, a) - s));
+    return best;
+}
+
 struct Builder {
     const terrain::Field& field;
     terrain::Seed seed;
@@ -161,7 +209,7 @@ struct Builder {
             if (!index.visit(p, 20, [&](Port q, float d) {
                     const auto& e = graph.edges[q.edge];
                     const float sum = (design.width + e.design.width) * 0.5f;
-                    const float gap = foot ? 1.2f : 7.f;
+                    const float gap = foot ? (pedestrian(e.kind) ? 8.f : 2.8f) : 7.f;
                     if (d >= (sum + gap) * (sum + gap)) return true;
                     const auto other = site(graph, q).xz;
                     for (auto port : {a, b}) {
@@ -275,6 +323,159 @@ struct Builder {
         return true;
     }
 
+    bool shortcut(Port a, Port b, float before) {
+        auto low = site(graph, a), high = site(graph, b);
+        if (low.height > high.height) {
+            std::swap(a, b);
+            std::swap(low, high);
+        }
+        const float run = Vector2Distance(low.xz, high.xz);
+        const auto axis = (high.xz - low.xz) / run;
+        const float rise = high.height - low.height;
+        const auto t = terrain::coast.terraces.front();
+        const Disc reserve{t.center, t.radius + 6};
+        std::vector<Point> line;
+        std::optional<Stairway> stairs;
+        const auto attempt = Clock::now();
+        if (district.stairs.size() < 10 && rise > 2 && rise > 0.16f * run) {
+            // Leave room for a level apron beyond the paved shoulder, including oblique entrances.
+            const auto setback = [&](Port q) {
+                float cosine = Vector2DotProduct(axis, tangent(graph, q));
+                float sin =
+                    endpoint(graph, q) != missing ? 1.f : std::sqrt(std::max(0.1f, 1 - cosine * cosine));
+                return 4.9f + 0.5f * graph.edges[q.edge].design.width / sin;
+            };
+            for (float extra : {0.f, 1.5f, 3.f, 5.f}) {
+                const float start = setback(a) + extra, stop = run - setback(b) - extra;
+                if (stop - start < 2) break;
+                const auto pad = [&](float s, Point node, float approach) {
+                    const auto p = low.xz + axis * s;
+                    const float h = field.sample(p.x, p.y).height;
+                    const float delta = 0.24f * (approach - 3);
+                    return Point{p, std::clamp(h, node.height - delta, node.height + delta)};
+                };
+                stairs = fit_stairs(pad(start, low, start), pad(stop, high, run - stop), stair.width);
+                if (!stairs) continue;
+                // Keep foundation edits outside every other centreline triangle.
+                bool free = true;
+                for (float s = -1.5f; s < stairs->run() + 2; s += 0.5f) {
+                    auto p = stairs->at(s);
+                    if (!index.visit(p, 5, [](Port, float d) { return d > 22; })) {
+                        free = false;
+                        break;
+                    }
+                }
+                if (!free) {
+                    stairs.reset();
+                    continue;
+                }
+                const auto append = [&](Point end) {
+                    const auto last = line.back();
+                    const int count = static_cast<int>(std::ceil(Vector2Distance(last.xz, end.xz) / 0.7f));
+                    for (int i = 1; i < count; ++i) {
+                        const float u = static_cast<float>(i) / static_cast<float>(count);
+                        line.push_back(
+                            {Vector2Lerp(last.xz, end.xz, u), std::lerp(last.height, end.height, u)});
+                    }
+                    line.push_back(end);
+                };
+                line = {low};
+                append({stairs->at(-3), stairs->low});
+                for (int f = 0; f < stairs->flights; ++f) {
+                    append({stairs->at(stairs->begin(f)), stairs->level(stairs->first(f))});
+                    append({stairs->at(stairs->end(f)), stairs->level(stairs->first(f + 1))});
+                }
+                append({stairs->at(stairs->run() + 3), stairs->high});
+                append(high);
+                if (valid_path(line, field, {{low.xz}, {high.xz}, stair, {&reserve, 1}}, {}, 1.55f)) break;
+                stairs.reset();
+            }
+            district.stair_ms += elapsed(attempt);
+        }
+        if (!stairs) {
+            const auto begin = Clock::now();
+            if (rise > 0.19f * run) return false;
+            const std::array raw{low.xz, high.xz};
+            line = round_corners(raw, passage, 0.8f, 0);
+            const Request r{{low.xz}, {high.xz}, passage, {&reserve, 1}};
+            const bool valid =
+                build_profile(line, low.height, high.height, field, r, {}) && valid_path(line, field, r, {});
+            district.path_ms += elapsed(begin);
+            if (!valid) return false;
+        }
+        const auto d = stairs ? stair : passage;
+        if (!clear(line, d, true, a, b)) return false;
+        float length = 0;
+        for (Id i = 1; i < line.size(); ++i)
+            length +=
+                std::hypot(Vector2Distance(line[i - 1].xz, line[i].xz), line[i].height - line[i - 1].height);
+        if (before < 1.8f * length || before - length < 36) return false;
+        auto id = insert(a, b, stairs ? Class::stair : Class::passage, d, std::move(line));
+        district.shortcuts.push_back({id, before, before - length});
+        if (stairs) district.stairs.push_back(*stairs);
+        return true;
+    }
+
+    void walkways() {
+        const auto start = Clock::now();
+        std::vector<Port> ports;
+        for (Id id = 0; id < graph.edges.size(); ++id) {
+            const auto& e = graph.edges[id];
+            float along = 0, next = 7 + variation(seed + 63, e.line.front().xz) * 3;
+            for (Id i = 0; i < e.line.size(); ++i) {
+                if (i) along += Vector2Distance(e.line[i - 1].xz, e.line[i].xz);
+                Port p{id, i, along};
+                if (!usable(graph, p, 7) || (endpoint(graph, p) == missing && along < next)) continue;
+                ports.push_back(p);
+                next = along + 5;
+            }
+        }
+        struct Offer {
+            Vector2 a, b;
+            float score;
+        };
+        std::vector<Offer> ranked;
+        for (Id i = 0; i < ports.size(); ++i) {
+            const auto a = ports[i];
+            const auto p = site(graph, a);
+            std::vector<float> cost;
+            for (Id j = 0; j < i; ++j) {
+                const auto b = ports[j];
+                const auto q = site(graph, b);
+                const auto v = q.xz - p.xz;
+                const float run = Vector2Length(v);
+                if (run < 13 || run > 70 || !departure(graph, a, v / run, 0.78f) ||
+                    !departure(graph, b, Vector2Negate(v / run), 0.78f))
+                    continue;
+                const float rise = std::abs(p.height - q.height);
+                if (rise > 0.57f * run) continue;
+                if (cost.empty()) cost = from_port(graph, a);
+                const float old = distance_to(graph, cost, a, b);
+                const float direct = std::hypot(run, rise);
+                if (!std::isfinite(old) || old < 1.8f * direct || old - direct < 36) continue;
+                const float view = std::clamp((p.height - q.height) * (-v.y / run), 0.f, 12.f);
+                const float score = std::min(350.f, old - direct) + 9 * std::min(8.f, old / direct) +
+                                    12 * std::min(rise, 12.f) + 360 * rise / run + 3 * view +
+                                    variation(seed + 71, p.xz + q.xz);
+                ranked.push_back({p.xz, q.xz, score});
+            }
+        }
+        std::ranges::stable_sort(ranked, std::greater{}, &Offer::score);
+        int tries = 0;
+        for (auto offer : ranked) {
+            if (district.shortcuts.size() >= 18 || tries++ >= 2400) break;
+            const auto a = index.at(offer.a, 7), b = index.at(offer.b, 7);
+            if (a.edge == missing || b.edge == missing) {
+                ++district.rejected_paths;
+                continue;
+            }
+            const float old = distance_to(graph, from_port(graph, a), a, b);
+            const float run = Vector2Distance(offer.a, offer.b);
+            if (old < 1.8f * run || old - run < 36 || !shortcut(a, b, old)) ++district.rejected_paths;
+        }
+        district.analysis_ms = elapsed(start) - district.stair_ms - district.path_ms;
+    }
+
     void survey() {
         const auto grid = field.grid();
         for (float z = 5 - grid.half_z(); z < grid.half_z(); z += 10)
@@ -343,6 +544,13 @@ struct Builder {
 };
 } // namespace
 
+std::vector<float> distances(const Graph& graph, Id start, bool walking) {
+    std::vector<float> cost(graph.nodes.size(), roads::blocked);
+    cost.at(start) = 0;
+    relax(graph, cost, walking);
+    return cost;
+}
+
 District grow(const terrain::Field& field, const Graph& primary, terrain::Seed seed) {
     District result;
     result.graph = primary;
@@ -353,8 +561,9 @@ District grow(const terrain::Field& field, const Graph& primary, terrain::Seed s
     result.field_ms = elapsed(start);
     builder.grow(0);
     builder.grow(1);
-    builder.measure_depth();
     result.growth_ms = elapsed(start) - result.field_ms;
+    builder.walkways();
+    builder.measure_depth();
     result.index_bytes = builder.index.bytes();
     return result;
 }

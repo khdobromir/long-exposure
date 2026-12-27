@@ -1,6 +1,6 @@
 #pragma once
 
-#include "roads.hpp"
+#include "stairs.hpp"
 
 namespace streets {
 using roads::Class;
@@ -23,6 +23,8 @@ struct Guidance {
 };
 Guidance guidance(const terrain::Field& field, Vector2 p, Vector2 corridor, float distance);
 
+std::vector<float> distances(const Graph& graph, Id start, bool walking);
+
 struct Shortcut {
     Id edge;
     float before, saved;
@@ -38,6 +40,7 @@ struct District {
     std::vector<Cell> field;
     Graph graph;
     std::vector<Shortcut> shortcuts;
+    std::vector<Stairway> stairs;
     int streets{}, loops{}, rejected{}, rejected_paths{};
     double field_ms{}, growth_ms{}, analysis_ms{}, path_ms{}, stair_ms{};
     std::size_t index_bytes{};

@@ -72,4 +72,35 @@ int main() {
             }
     }
     check(west && east && !roads::integrate(f, g).invalid_grades, "Missing hill or excessive grade");
+    check(d.shortcuts.size() > d.stairs.size() && d.stairs.size() >= 2, "Missing passages or flights");
+    for (auto link : d.shortcuts) {
+        const auto& e = g.edges.at(link.edge);
+        check(pedestrian(e.kind) && link.saved >= 36 && link.before / e.distance >= 1.8f &&
+                  std::abs(link.before - e.distance - link.saved) < 0.001f,
+              "Trivial shortcut");
+        const auto vehicle = distances(g, e.from, false), walk = distances(g, e.from, true);
+        check(std::isfinite(vehicle[e.to]) && vehicle[e.to] >= link.before - 0.01f &&
+                  walk[e.to] <= e.distance + 0.001f,
+              "Permissions");
+    }
+    Graph tiny;
+    auto u = tiny.add({{}, 0}), v = tiny.add({{3, 0}, 4}), w = tiny.add({{10, 0}, 5});
+    tiny.connect({u, v, Class::stair, stair, {tiny.nodes[u].site, tiny.nodes[v].site}});
+    check(distances(tiny, u, true)[v] == 5 && !std::isfinite(distances(tiny, u, false)[v]) &&
+              !std::isfinite(distances(tiny, u, true)[w]),
+          "Disconnected destinations");
+    check(!fit_stairs({{}, 0}, {{1, 0}, 10}, 2) && !fit_stairs({{}, 0}, {{20, 0}, 0}, 2),
+          "Infeasible stairs");
+    for (const auto& s : d.stairs) {
+        float rise = s.level(1) - s.low;
+        check(s.height(0) == s.low && s.height(s.run()) == s.high && s.tread >= 0.25f && s.tread <= 0.4f &&
+                  rise >= 0.12999f && rise <= 0.19001f,
+              "Stair dimensions");
+        for (int i = 1; i <= s.steps; ++i)
+            check(std::abs(s.level(i) - s.level(i - 1) - rise) < 0.00001f, "Unequal risers");
+        for (int i = 1; i < s.flights; ++i)
+            check(s.height(s.end(i - 1)) == s.height(s.begin(i)) &&
+                      std::abs(s.begin(i) - s.end(i - 1) - s.landing) < 1e-5f,
+                  "Broken landing");
+    }
 }

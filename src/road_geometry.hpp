@@ -8,5 +8,5 @@ std::vector<Point> round_corners(std::span<const Vector2> raw, Design design, fl
 bool build_profile(std::span<Point> line, float start, float end, const terrain::Field& field,
                    const Request& request, const Settings& settings);
 bool valid_path(std::span<const Point> line, const terrain::Field& field, const Request& request,
-                const Settings& settings);
+                const Settings& settings, float center_cut = 0.85f);
 } // namespace roads

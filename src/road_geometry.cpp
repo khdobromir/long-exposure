@@ -129,7 +129,7 @@ bool build_profile(std::span<Point> line, float start, float end, const terrain:
 }
 
 bool valid_path(std::span<const Point> line, const terrain::Field& field, const Request& request,
-                const Settings& settings) {
+                const Settings& settings, float center_cut) {
     const auto d = request.design;
     const auto grid = field.grid();
     const float half = d.width / 2;
@@ -148,7 +148,7 @@ bool valid_path(std::span<const Point> line, const terrain::Field& field, const 
         const auto unit =
             Vector2Normalize(line[std::min(i + 1, line.size() - 1)].xz - line[i ? i - 1 : 0].xz);
         const float base = field.sample(p.x, p.y).height;
-        if (std::abs(y - base) > 0.85f) return false;
+        if (std::abs(y - base) > center_cut) return false;
         for (float offset : {half, -half}) {
             const auto q = p + Vector2{-unit.y, unit.x} * offset;
             if (!grid.contains(q.x, q.y)) return false;
