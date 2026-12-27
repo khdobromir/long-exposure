@@ -5,7 +5,12 @@
 #include <array>
 #include <cstdint>
 #include <span>
+#include <memory>
 #include <vector>
+
+namespace parcels {
+struct Plan;
+}
 
 namespace terrain {
 using Seed = std::uint32_t;
@@ -40,11 +45,14 @@ public:
     }
     Sample sample(float x, float z) const;
     float ground(float x, float z) const;
+    void develop(parcels::Plan plan);
+    const parcels::Plan* development() const { return plan_.get(); }
     std::size_t contact_bytes() const {
         return stair_at_.capacity() + stairs_.capacity() * sizeof(streets::Stairway);
     }
 
 private:
+    std::shared_ptr<const parcels::Plan> plan_;
     Grid grid_;
     std::vector<float> heights_;
     float minimum_, maximum_;

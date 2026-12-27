@@ -1,5 +1,6 @@
 #include "parcels.hpp"
 #include "road_surface.hpp"
+#include "exploration.hpp"
 #include <iostream>
 #include <cstdlib>
 
@@ -44,7 +45,87 @@ void geometry() {
     check(!extract(field, graph).region(box(22, 3, 1, 1)), "acute narrow corridor");
 }
 
-void district() {
+void corner_collision() {
+    terrain::Grid grid{32, 32};
+    terrain::Field field(grid, std::vector<float>(grid.count()));
+    Plan plan;
+    plan.map.grid = grid;
+    Site s{};
+    s.origin = {0, 0};
+    s.tangent = {1, 0};
+    s.inward = {0, 1};
+    s.width = 8;
+    s.depth = 9;
+    s.level = 1.5f;
+    s.gate = {0, 0, 3, 1.3f, 9};
+    plan.sites.push_back(s);
+    plan.bins.resize(16, {0});
+    build_walls(plan, field);
+    field.develop(std::move(plan));
+    Observer side(field, {{5, 0, 4}, -135});
+    for (int i = 0; i < 12; ++i)
+        side.update({.forward = true, .fast = true}, .1f, true, {}, &field);
+    check(side.view().position.x > 3.9f && side.view().position.z > 6, "slide along return");
+    Observer corner(field, {{5, 0, 10}, -45});
+    for (int i = 0; i < 15; ++i)
+        corner.update({.forward = true, .fast = true}, .1f, true, {}, &field);
+    check(corner.view().position.x > 3.64f && corner.view().position.z > 8.64f, "outside corner");
+    Observer inside(field, {{0, 0, 7}, 180});
+    for (int i = 0; i < 15; ++i)
+        inside.update({.forward = true, .fast = true}, .1f, true, {}, &field);
+    check(inside.view().position.z < 8.35f && inside.view().position.y > 3, "drop protection");
+    inside.update({.back = true, .precise = true}, .1f, true, {}, &field);
+    const auto saved = inside.view().position;
+    check(saved.z < 8.31f, "precision retreat");
+    inside.update({.toggle = true}, .1f, true, {}, &field);
+    inside.update({.forward = true, .fast = true}, .1f, true, {}, &field);
+    inside.update({.toggle = true}, .1f, true, {}, &field);
+    for (int i = 0; i < 4; i++)
+        inside.update({}, .1f, true, {}, &field);
+    check(inside.view().position == saved, "restore platform after flight");
+    terrain::Field fresh(grid, std::vector<float>(grid.count(), .2f));
+    inside.resettle(fresh);
+    check(std::abs(inside.view().position.y - 1.85f) < 1e-5f, "replacement surface");
+    Observer near(fresh, {{3.63f, 0, 5}});
+    near.resettle(field);
+    check(near.view().position.x < 3.35f, "new wall clearance");
+}
+
+void walk(terrain::Field& field, Plan p) {
+    field.develop(std::move(p));
+    const auto& plan = *field.development();
+    int walls = 0;
+    for (const auto& s : plan.sites) {
+        const auto start = s.at(s.gate.x, -s.clearance);
+        const float yaw = std::atan2(s.inward.x, -s.inward.y) * RAD2DEG;
+        Observer observer(field, {{start.x, 0, start.y}, yaw});
+        auto view = [&]() {
+            auto q = observer.view().position;
+            return s.local({q.x, q.z});
+        };
+        float last = observer.view().position.y;
+        for (int i = 0; i < 60 && view().y < s.gate.run + .55f; ++i) {
+            observer.update({.forward = true}, i % 2 ? .1f : .04f, true, {}, &field);
+            float h = observer.view().position.y;
+            check(std::abs(h - last) < .155f, "smooth entrance");
+            last = h;
+        }
+        check(view().y >= s.gate.run + .55f && std::abs(last - s.level - tuning::eye) < .0001f,
+              "walk to platform");
+        if (s.peak < 1) continue;
+        const auto q = s.at(0, s.depth - 1);
+        if (std::abs(field.sample(q.x, q.y).height - s.level) < .65f) continue;
+        Observer stop(field, {{q.x, 0, q.y}, yaw});
+        for (int k = 0; k < 13; ++k)
+            stop.update({.forward = true, .fast = true}, .1f, true, {}, &field);
+        auto eye = stop.view().position;
+        check(plan.platform({eye.x, eye.z}) == &s, "wall or drop");
+        ++walls;
+    }
+    check(walls > 5, "high edges exercised");
+}
+
+void check_district() {
     const auto base = terrain::generate(42);
     const auto roads = roads::generate(base);
     const auto d = streets::grow(base, roads.graph, 42);
@@ -85,11 +166,13 @@ void district() {
                   "unique and separate");
         }
     }
+    walk(surface.field, std::move(p));
     check(west > 10 && east > 10 && tram > 15 && lanes && paths && landings && steps,
           "both hills, shops and walking links");
 }
 } // namespace
 int main() {
     geometry();
-    district();
+    corner_collision();
+    check_district();
 }

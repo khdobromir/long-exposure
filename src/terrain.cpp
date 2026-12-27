@@ -1,4 +1,5 @@
 #include "terrain.hpp"
+#include "parcels.hpp"
 
 #include <raymath.h>
 
@@ -74,8 +75,18 @@ Sample Field::sample(float x, float z) const {
     return {d + (1 - u) * (c - d) + (1 - v) * (b - d), (d - c) / grid_.spacing, (d - b) / grid_.spacing};
 }
 
+void Field::develop(parcels::Plan plan) {
+    plan_ = std::make_shared<const parcels::Plan>(std::move(plan));
+}
+
 float Field::ground(float x, float z) const {
     const float h = sample(x, z).height;
+    if (plan_) {
+        if (auto site = plan_->platform({x, z})) {
+            const auto v = site->local({x, z});
+            return site->contact(v.x, v.y);
+        }
+    }
     if (stair_at_.empty() || !grid_.contains(x, z)) return h;
     const auto i = static_cast<std::size_t>(x + grid_.half_x()),
                j = static_cast<std::size_t>(z + grid_.half_z());

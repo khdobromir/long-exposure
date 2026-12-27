@@ -1,5 +1,6 @@
 #include "exploration.hpp"
 #include "terrain.hpp"
+#include "parcels.hpp"
 
 #include <raymath.h>
 
@@ -57,6 +58,43 @@ void clip_slope(Vector3 p, Vector3& next, bool flying, Vector3 low, Vector3 high
     }
     next.z = entry;
     next.y = eye_height(entry, p.y, flying);
+}
+
+// Project the walking disc out of both sides of high edges, including ends at gates.
+void slide(Vector3& p, Vector3 delta, const parcels::Plan& plan) {
+    auto pos = Vector2{p.x, p.z};
+    const int steps = std::max(1, static_cast<int>(std::ceil(Vector3Length(delta) / .14f)));
+    const auto step = Vector2{delta.x, delta.z} / static_cast<float>(steps);
+    for (int k = 0; k < steps; ++k) {
+        auto next = pos + step;
+        for (int pass = 0; pass < 4; ++pass) {
+            bool changed = false;
+            for (auto id : plan.near(next)) {
+                const auto& site = plan.sites[id];
+                for (auto i = site.first_wall; i < site.first_wall + site.wall_count; i++) {
+                    const auto& wall = plan.walls[i];
+                    const auto d = wall.b - wall.a;
+                    const float length2 = Vector2LengthSqr(d);
+                    if (length2 < 1e-10f) continue;
+                    const auto t = std::clamp(Vector2DotProduct(next - wall.a, d) / length2, 0.f, 1.f);
+                    const auto v = next - (wall.a + d * t);
+                    const float distance = Vector2Length(v);
+                    if (distance >= tuning::radius - .00001f) continue;
+                    const float drop =
+                        std::lerp(wall.inside_a - wall.outside_a, wall.inside_b - wall.outside_b, t);
+                    if (std::abs(drop) <= .16f) continue;
+                    const auto normal =
+                        distance > 1e-5f ? v / distance : Vector2Normalize(Vector2{-d.y, d.x});
+                    next += normal * (tuning::radius - distance);
+                    changed = true;
+                }
+            }
+            if (!changed) break;
+        }
+        pos = next;
+    }
+    p.x = pos.x;
+    p.z = pos.y;
 }
 
 void settle(Vector3& p, bool flying, const terrain::Field& field) {
@@ -120,6 +158,7 @@ Observer::Observer(const terrain::Field& field, View start) : view_(start) {
 }
 
 void Observer::resettle(const terrain::Field& field) {
+    if (auto plan = field.development()) slide(aerial_ ? ground_.position : view_.position, {}, *plan);
     settle(view_.position, aerial_, field);
     if (aerial_) settle(ground_.position, false, field);
 }
@@ -176,7 +215,10 @@ void Observer::update(Input input, float seconds, bool active, std::span<const B
     const auto advance = [&](Vector3 delta) {
         const auto start = view_.position;
         if (field) {
-            view_.position += delta;
+            if (!aerial_ && field->development())
+                slide(view_.position, delta, *field->development());
+            else
+                view_.position += delta;
             settle(view_.position, aerial_, *field);
         } else
             move(view_.position, delta, aerial_, obstacles);
