@@ -57,7 +57,7 @@ function(le_executable target)
     le_defaults(${target})
 endfunction()
 
-add_library(geography STATIC src/terrain.cpp src/coast.cpp src/terrain_mesh.cpp
+add_library(geography STATIC src/terrain.cpp src/coast.cpp src/region.cpp src/terrain_mesh.cpp
     src/routing.cpp src/road_geometry.cpp src/roads.cpp src/road_surface.cpp src/streets.cpp src/stairs.cpp
     src/land.cpp src/parcels.cpp src/terraces.cpp src/parcel_mesh.cpp src/buildings.cpp src/building_mesh.cpp)
 le_defaults(geography)
@@ -67,7 +67,7 @@ le_executable(long-exposure src/main.cpp ${scene_sources})
 target_link_libraries(long-exposure PRIVATE geography)
 
 # Ninja reruns configuration when a shader changes, even without relinking.
-foreach(shader IN ITEMS reference.vert reference.frag district.frag terrain.vert terrain.frag)
+foreach(shader IN ITEMS reference.vert reference.frag district.frag terrain.vert terrain.frag water.frag sky.vert sky.frag)
     configure_file(assets/shaders/${shader} assets/shaders/${shader} COPYONLY)
 endforeach()
 
@@ -96,6 +96,9 @@ if(BUILD_TESTING)
     le_executable(parcels-test tests/parcels.cpp src/exploration.cpp)
     target_link_libraries(parcels-test PRIVATE geography)
     add_test(NAME parcels COMMAND parcels-test)
+    le_executable(coast-test tests/coast.cpp src/exploration.cpp)
+    target_link_libraries(coast-test PRIVATE geography)
+    add_test(NAME coast COMMAND coast-test)
     le_executable(buildings-test tests/buildings.cpp src/exploration.cpp)
     target_link_libraries(buildings-test PRIVATE geography)
     add_test(NAME buildings COMMAND buildings-test)
@@ -113,13 +116,14 @@ if(BUILD_TESTING)
         # Give each group its own context and timeout for synchronous Debug rebuilds.
         add_test(NAME render COMMAND render-test --baseline)
         add_test(NAME render-parcels COMMAND render-test --parcels)
+        add_test(NAME render-coast COMMAND render-test --coast)
         add_test(NAME render-buildings COMMAND render-test --buildings)
-        set_tests_properties(render render-parcels render-buildings PROPERTIES
+        set_tests_properties(render render-parcels render-buildings render-coast PROPERTIES
             WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/tests")
         if(LE_SANITIZERS)
-            set_tests_properties(render render-parcels render-buildings PROPERTIES TIMEOUT 60)
+            set_tests_properties(render render-parcels render-buildings render-coast PROPERTIES TIMEOUT 60)
         else()
-            set_tests_properties(render render-parcels render-buildings PROPERTIES TIMEOUT 20)
+            set_tests_properties(render render-parcels render-buildings render-coast PROPERTIES TIMEOUT 20)
         endif()
     endif()
 endif()

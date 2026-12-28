@@ -16,6 +16,17 @@ in vec2 paint;   // Collector lateral offset and station in metres
 in vec2 grading; // Signed earthwork and distance from a collector endpoint
 uniform int roadMode;
 
+uniform bool coastal;
+uniform vec2 crossings;
+
+vec3 air(vec3 color) {
+    float d = distance(eye.xz,position.xz);
+    if (!coastal) return mix(color, vec3(0.81,0.86,0.89), 1.0-exp(-0.0025*d));
+    float haze = 1.0-exp(-0.00052*d);
+    vec3 aerosol = mix(vec3(0.48,0.69,0.88),vec3(0.84,0.905,0.93),smoothstep(600.0,6100.0,d));
+    return mix(color,aerosol,mix(haze,1.0,smoothstep(4800.0,6000.0,d)));
+}
+
 float stripe(float distanceToLine, float halfWidth, float pixel) {
     float blur = max(pixel * 0.6, 0.001);
     return (1.0 - smoothstep(halfWidth - blur, halfWidth + blur, abs(distanceToLine)))
@@ -97,8 +108,7 @@ vec3 streets(vec3 ground, float sun) {
     if (minor > primary && primary < 0.0) surface = local;
     else if (!tram || primary < 1.8) surface = mix(surface, local, entrance);
     vec3 lit = surface * (vec3(0.57, 0.62, 0.69) + sun * vec3(0.68, 0.59, 0.48));
-    float haze = 1.0 - exp(-0.0025 * distance(eye.xz, position.xz));
-    return mix(ground, mix(lit, vec3(0.81, 0.86, 0.89), haze), cover);
+    return mix(ground, air(lit), cover);
 }
 
 float isoline(float interval, float width, float footprint) {
@@ -140,8 +150,7 @@ vec3 development(vec3 n) {
         if (kind <= 7) surface *= vec3(1.0,0.89,0.78);
     }
     vec3 lit = surface * (vec3(0.54,0.61,0.7) + sun * vec3(0.62,0.51,0.39));
-    float haze = 1.0-exp(-0.0025*distance(eye.xz,position.xz));
-    vec3 color = mix(lit,vec3(0.81,0.86,0.89),haze);
+    vec3 color = air(lit);
     if (proxy) return color;
     if (parcelMode==1) return land(color);
     if (parcelMode==6 && wall) return mix(vec3(0.98,0.85,0.19),vec3(0.92,0.12,0.18),clamp(bands.z/2.0,0.0,1.0));
@@ -157,15 +166,75 @@ vec3 development(vec3 n) {
     return color;
 }
 
+float approach() {
+    vec2 gap = abs(position.x-crossings);
+    return 1.0 - smoothstep(1.46,1.54,min(gap.x,gap.y));
+}
+
+vec3 quay(vec3 n) {
+    float sun = max(dot(n,normalize(vec3(-0.88,0.82,-0.37))),0.0);
+    vec3 base = bands.rgb;
+    if (bands.w>2.5) {
+        float seam = stripe(mod(position.x,3.0)-1.5,0.024,fwidth(position.x));
+        base *= 0.62+0.38*smoothstep(0.16,1.12,position.y);
+        base *= 1.0-0.18*seam;
+        if(position.y>1.91) base = vec3(0.74,0.71,0.65);
+    } else if (bands.w>0.5) {
+        float seam = stripe(mod(position.x,2.0)-1.0,0.015,fwidth(position.x));
+        float row = stripe(mod(position.z,1.2)-0.6,0.01,fwidth(position.z));
+        if (bands.w<1.5) base = mix(base,vec3(0.72,0.68,0.59),approach());
+        else base *= 1.0-0.15*max(seam,row);
+    }
+    vec3 light = vec3(0.55,0.60,0.70) + 0.13*n.y + n.z*0.13 + sun*vec3(0.74,0.62,0.48);
+    return air(base*light);
+}
+
+float patchValue(vec2 p) {
+    vec3 t = fract(p.xyx * vec3(0.1031,0.11369,0.13787));
+    t += dot(t,t.yzx+19.19);
+    return fract((t.x+t.y)*t.z);
+}
+
+float variation(vec2 p) {
+    vec2 i = floor(p);
+    vec2 t = fract(p);
+    t = t*t*(3.0-2.0*t);
+    return mix(mix(patchValue(i),patchValue(i+vec2(1,0)),t.x),
+               mix(patchValue(i+vec2(0,1)),patchValue(i+1.0),t.x),t.y);
+}
+
+vec3 hillside(vec3 n) {
+    vec2 p = position.xz;
+    float sun = max(dot(n,normalize(vec3(-0.88,0.77,0.32))),0.0);
+    float footprint = length(fwidth(p));
+    float fold = variation(p*0.032);
+    vec2 axis = vec2(p.x*0.8+p.y*0.6,p.y*0.8-p.x*0.6);
+    float mottling = mix(0.5,variation(axis*0.22),1.0-smoothstep(3.0,12.0,footprint));
+    float grain = mix(0.5,variation(p*0.67),1.0-smoothstep(0.9,3.8,footprint));
+    float rough = 0.53*fold + 0.32*mottling + 0.15*grain;
+    float woods = smoothstep(0.0,150.0,length(p)-160.0+45.0*fold);
+    vec3 meadow = mix(vec3(0.33,0.46,0.30),vec3(0.59,0.65,0.40),rough);
+    vec3 slope = mix(vec3(0.065,0.22,0.18),vec3(0.34,0.53,0.19),rough);
+    vec3 base = mix(meadow,slope,woods);
+    float rocky = max(1.0-smoothstep(1.2,5.4,position.y),1.0-smoothstep(0.54,0.8,n.y));
+    base = mix(base,vec3(0.48,0.48,0.4),rocky);
+    if(p.y < -558.0 && position.y > 2.8 && position.y < 3.6 && n.y>0.99)
+        base = vec3(0.61,0.60,0.54);
+    return air(base * (vec3(0.36,0.44,0.58) + sun * vec3(1.12,1.01,0.74)));
+}
+
 void main() {
     vec3 n = normalize(normal);
+    if (roadMode == 43) {
+        finalColor = vec4(quay(n),1.0);
+        return;
+    }
     if (roadMode == 41) {
         float sun = max(dot(n, normalize(vec3(-0.88, 0.82, -0.37))), 0.0);
         float shade = bands.w < -0.5 ? 1.0 : 0.74 + 0.26 * smoothstep(0.0, 0.48, bands.w);
         vec3 ambient = vec3(0.48, 0.55, 0.66) + n.y * 0.14 + n.z * 0.054;
         vec3 lit = bands.rgb * (ambient + sun * vec3(0.73, 0.62, 0.48)) * shade;
-        float haze = 1.0 - exp(-0.0025 * distance(eye.xz, position.xz));
-        finalColor = vec4(mix(lit, vec3(0.81, 0.86, 0.89), haze), 1.0);
+        finalColor = vec4(air(lit), 1.0);
         return;
     }
     if (roadMode == 40 || roadMode == 42) {
@@ -180,9 +249,8 @@ void main() {
         vec3 stone = n.y > 0.5 ? mix(vec3(0.44,0.45,0.44), vec3(0.72,0.70,0.64), seam)
                               : vec3(0.38,0.39,0.39);
         float diffuse = max(dot(n, normalize(vec3(-0.88,0.82,-0.37))),0.0);
-        float haze = 1.0 - exp(-0.0025 * distance(eye.xz,position.xz));
-        vec3 lit = stone * (vec3(0.56,0.61,0.68) + diffuse * vec3(0.56,0.47,0.38));
-        vec3 color = mix(lit, vec3(0.81,0.86,0.89), haze);
+    vec3 lit = stone * (vec3(0.56,0.61,0.68) + diffuse * vec3(0.56,0.47,0.38));
+        vec3 color = air(lit);
         if (roadMode == 21 || roadMode == 22 || roadMode == 31) color = vec3(0.79,0.60,1.0);
         if (roadMode == 26) color = vec3(0.96,0.16,0.23);
         finalColor = vec4(color,1.0);
@@ -194,8 +262,7 @@ void main() {
     if (mode == 0) {
         vec3 base = mix(vec3(0.44, 0.54, 0.52), vec3(0.63, 0.68, 0.57), height);
         vec3 light = vec3(0.34, 0.43, 0.54) + sun * vec3(1.10, 0.99, 0.84);
-        float haze = 1.0 - exp(-0.0025 * distance(eye.xz, position.xz));
-        color = mix(base * light, vec3(0.81, 0.86, 0.89), haze);
+        color = coastal ? hillside(n) : air(base * light);
     } else if (mode == 1) {
         color = mix(vec3(0.12, 0.28, 0.47), vec3(0.33, 0.72, 0.64), smoothstep(0.0, 0.53, height));
         color = mix(color, vec3(1.0, 0.85, 0.56), smoothstep(0.48, 1.0, height));
@@ -217,12 +284,37 @@ void main() {
     } else if (roadMode == -2) {
         color *= 0.73;
     }
-    if (parcelMode >= 0 && mode == 0 && roadMode <= 0) {
+    if (coastal && mode==0 && roadMode<=0) {
+        if(position.z < -180.0 && position.z >= -200.0)
+            color = mix(color,air(vec3(0.72,0.68,0.59)),approach());
+        // The coastal road bends around the last sheds to its terminal.
+        float run = abs(position.x)-200.0;
+        if(roadMode==-3 && run>=0.0 && run<305.0) {
+            float turn = smoothstep(188.0,290.0,run);
+            float lateral = abs(position.z+172.0-turn*40.0);
+            float inset = 8.0 - length(vec2(lateral,max(0.0,run-296.0)));
+            float rail = abs(lateral-1.62)-0.72;
+            float pixel = max(0.01,fwidth(lateral));
+            vec3 pavement = mix(vec3(0.59,0.61,0.61),vec3(0.29,0.33,0.37),
+                                smoothstep(2.0-pixel*0.5,2.0+pixel*0.5,inset));
+            vec3 ivory = vec3(0.91,0.89,0.79);
+            pavement = mix(pavement,ivory,stripe(inset-2.18,0.055,pixel));
+            if(run<292.0) pavement = mix(pavement,ivory,stripe(lateral-2.92,0.066,pixel));
+            if(lateral<2.9 && run<292.0) {
+                pavement = vec3(0.46,0.49,0.50);
+                pavement = mix(pavement,vec3(0.14,0.18,0.22),stripe(rail,0.094,pixel));
+                pavement = mix(pavement,vec3(0.76,0.79,0.80),stripe(rail,0.039,pixel));
+            }
+            vec3 lit = pavement * (vec3(0.57,0.62,0.69) + sun * vec3(0.68,0.59,0.48));
+            color = mix(color,air(lit),smoothstep(-0.55*pixel,0.55*pixel,inset));
+        }
+    }
+    if (parcelMode >= 0 && mode == 0 && roadMode <= 0 && roadMode != -3) {
         float path = texture(texture0,position.xz/vec2(textureSize(texture0,0))+0.5).b;
         float pixel = max(0.018, fwidth(path));
         color = mix(color, vec3(0.48,0.47,0.43)+0.17*sun, smoothstep(0.44-pixel,0.44+pixel,path));
     }
-    if (parcelMode == 1 || parcelMode == 7) color = land(color);
+    if (roadMode != -3 && (parcelMode == 1 || parcelMode == 7)) color = land(color);
     if (contours) {
         float footprint = fwidth(position.y);
         float lines = max(0.46 * isoline(2.0, 0.65, footprint), 0.83 * isoline(10.0, 1.1, footprint));

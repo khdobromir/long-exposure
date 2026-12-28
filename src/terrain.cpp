@@ -1,5 +1,6 @@
 #include "terrain.hpp"
 #include "buildings.hpp"
+#include "waterfront.hpp"
 
 #include <raymath.h>
 
@@ -88,13 +89,18 @@ void Field::build(const streets::District& district, Seed seed) {
 
 float Field::ground(float x, float z) const {
     const float h = sample(x, z).height;
+    if (!grid_.contains(x, z)) {
+        if (coastal_ && z < -grid_.half_z() && std::abs(x) <= grid_.half_x())
+            return z >= ::coast::quay(x) ? ::coast::deck : ::coast::sea;
+        return h;
+    }
     if (plan_) {
         if (auto site = plan_->platform({x, z})) {
             const auto v = site->local({x, z});
             return site->contact(v.x, v.y);
         }
     }
-    if (stair_at_.empty() || !grid_.contains(x, z)) return h;
+    if (stair_at_.empty()) return h;
     const auto i = static_cast<std::size_t>(x + grid_.half_x()),
                j = static_cast<std::size_t>(z + grid_.half_z());
     const auto id = stair_at_[j * static_cast<std::size_t>(grid_.nx + 1) + i];
@@ -121,13 +127,14 @@ float lattice(Seed seed, int x, int z) {
     return static_cast<float>((n ^ (n >> 16)) >> 8) / 8388608.f - 1;
 }
 
+} // namespace
+
 float noise(Seed seed, float x, float z) {
     const int i = static_cast<int>(std::floor(x)), j = static_cast<int>(std::floor(z));
     const float u = smooth(x - static_cast<float>(i)), v = smooth(z - static_cast<float>(j));
     return std::lerp(std::lerp(lattice(seed, i, j), lattice(seed, i + 1, j), u),
                      std::lerp(lattice(seed, i, j + 1), lattice(seed, i + 1, j + 1), u), v);
 }
-} // namespace
 
 float Curve::center(float z) const {
     const float t = std::clamp((z - start) / (end - start), 0.f, 1.f), s = 1 - t;

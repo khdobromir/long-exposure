@@ -61,7 +61,10 @@ struct Plan {
     std::vector<std::vector<Id>> bins;
     double land_ms{}, subdivision_ms{}, eligibility_ms{}, terrace_ms{}, access_ms{}, surface_ms{};
     int bin(Vector2 p) const;
-    const std::vector<Id>& near(Vector2 p) const { return bins[static_cast<Id>(bin(p))]; }
+    std::span<const Id> near(Vector2 p) const {
+        if (!map.grid.contains(p.x, p.y)) return {};
+        return bins[static_cast<Id>(bin(p))];
+    }
     const Site* platform(Vector2 p) const;
 };
 

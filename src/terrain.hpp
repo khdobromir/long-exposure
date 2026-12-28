@@ -52,6 +52,8 @@ public:
     }
     Sample sample(float x, float z) const;
     float ground(float x, float z) const;
+    void show_coast(bool active) { coastal_ = active; }
+    bool coastal() const { return coastal_; }
     void develop(parcels::Plan plan);
     const parcels::Plan* development() const { return plan_.get(); }
     void build(const streets::District& district, Seed seed);
@@ -64,7 +66,7 @@ public:
 private:
     std::shared_ptr<const parcels::Plan> plan_;
     std::shared_ptr<const buildings::Layout> buildings_;
-    bool occupied_{};
+    bool occupied_{}, coastal_{};
     Grid grid_;
     std::vector<float> heights_;
     float minimum_, maximum_;
@@ -90,6 +92,7 @@ struct Landscape {
     std::span<const Terrace> terraces;
 };
 extern const Landscape coast;
+float noise(Seed seed, float x, float z);
 Field generate(Seed seed, Grid grid = {}, const Landscape& landscape = coast, float variation = 4);
 
 struct Section {

@@ -200,6 +200,54 @@ bool check_buildings() {
     return scene.field().architecture() && scene.seed() == 43 && sample().a;
 }
 
+bool check_coast() {
+    TerrainScene scene(Scene::coast);
+    if (!scene.rebuild(42) || !scene.field().architecture() || !scene.field().coastal()) return false;
+    const auto sample = [&](View view, TerrainDisplay display = {}) {
+        BeginDrawing();
+        scene.draw(view, display);
+        auto frame = LoadImageFromScreen();
+        EndDrawing();
+        if (!IsImageValid(frame)) return Color{};
+        const auto color = GetImageColor(frame, frame.width / 2, frame.height / 2);
+        UnloadImage(frame);
+        return color;
+    };
+    const View channel{{0, 22, -360}, 0, -65};
+    const View island{{-530, 660, -1000}, 0, -89, 28};
+    const View sky{{0, 10, -350}, 0, 40};
+    const auto water = sample(channel), land = sample(island), blue = sample(sky);
+    std::printf("Water %d %d %d, island %d %d %d, sky %d %d %d\n", water.r, water.g, water.b, land.r, land.g,
+                land.b, blue.r, blue.g, blue.b);
+    if (water.b < water.r + 35 || water.g < water.r + 30 || land.g <= land.r || land.b >= blue.b ||
+        !water.a || !land.a || !blue.a)
+        return false;
+    if (ColorIsEqual(water, sample(channel, {.water_seconds = 2.3f}))) return false;
+    Observer visitor(scene.field(), {{-25, 0, -214}, 10, -5, 32});
+    const auto walk = visitor.view();
+    scene.toggle_coast();
+    visitor.resettle(scene.field());
+    if (scene.field().coastal() || visitor.view().position.z < -200) return false;
+    scene.toggle_coast();
+    visitor.resettle(scene.field());
+    if (visitor.view().position != walk.position) return false;
+    visitor.update({.toggle = true}, 0, true, {}, &scene.field());
+    for (int i = 0; i < 80; i++)
+        visitor.update({.forward = true, .fast = true}, .1f, true, {}, &scene.field());
+    const auto flight = visitor.view().position;
+    if (flight.z >= -300 || !scene.compare() || scene.field().coastal()) return false;
+    visitor.resettle(scene.field());
+    if (!scene.rebuild(43) || !scene.compare()) return false;
+    visitor.resettle(scene.field());
+    if (visitor.view().position != flight) return false;
+    visitor.update({.toggle = true}, .1f, true, {}, &scene.field());
+    visitor.update({}, .1f, true, {}, &scene.field());
+    if (visitor.aerial() || visitor.view().position != walk.position || visitor.view().fov != walk.fov)
+        return false;
+    return scene.field().coastal() && scene.rebuild(42) && ColorIsEqual(water, sample(channel)) &&
+           ColorIsEqual(land, sample(island));
+}
+
 bool check_scene() {
     const ReferenceScene scene;
     if (!scene.valid()) return false;
@@ -223,7 +271,8 @@ int main(int argc, char** argv) {
     const bool baseline = argc == 1 || (argc == 2 && std::string_view(argv[1]) == "--baseline");
     const bool parcels = argc == 1 || (argc == 2 && std::string_view(argv[1]) == "--parcels");
     const bool buildings = argc == 1 || (argc == 2 && std::string_view(argv[1]) == "--buildings");
-    if (!baseline && !parcels && !buildings) return 2;
+    const bool coast = argc == 1 || (argc == 2 && std::string_view(argv[1]) == "--coast");
+    if (!baseline && !parcels && !buildings && !coast) return 2;
     SetConfigFlags(FLAG_WINDOW_HIDDEN);
     InitWindow(320, 180, "Long Exposure render test");
     if (!IsWindowReady()) return 1;
@@ -232,6 +281,7 @@ int main(int argc, char** argv) {
         success = check_scene() && check_city() && check_terrain() && check_roads() && check_streets();
     if (parcels) success = check_parcels() && success;
     if (buildings) success = check_buildings() && success;
+    if (coast) success = check_coast() && success;
     CloseWindow();
     return success ? 0 : 1;
 }

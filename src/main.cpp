@@ -1,4 +1,5 @@
 #include "scene.hpp"
+#include "waterfront.hpp"
 #include "diagnostics.hpp"
 #include "options.hpp"
 
@@ -158,6 +159,23 @@ void draw_stats(const Pacing& pacing, const FrameHistory& frames, const Observer
     const auto& view = observer.view();
     constexpr Color ink{223, 233, 238, 255};
     const auto* streets = scene && !scene->comparing() ? scene->streets() : nullptr;
+    if (scene && scene->field().coastal()) {
+        const auto p = view.position;
+        const auto gates = scene->approaches();
+        DrawRectangle(14, 404, 540, 98, {23, 33, 45, 218});
+        DrawText(TextFormat("%s   Sea 0 m    Grid 1 / 5 / 15 / 30 / 60 m", p.z >= -200 ? "District"
+                                                                           : p.z >= coast::quay(p.x)
+                                                                               ? "Quay"
+                                                                               : "Channel"),
+                 26, 412, 16, ink);
+        DrawText(TextFormat("Coast %.1f ms    Land %d    Water %d triangles", scene->timings().regional,
+                            scene->landscape_triangles(), scene->water_triangles()),
+                 26, 434, 16, ink);
+        DrawText(TextFormat("Quay paths X %.1f / %.1f    C  District only", gates.x, gates.y), 26, 456, 16,
+                 GOLD);
+        auto look = scene->lookout();
+        DrawText(TextFormat("Lookout %.0f, %.0f    Basin 120, -210", look.x, look.y), 26, 478, 16, ink);
+    }
     DrawRectangle(14, 14, 540,
                   streets     ? (scene->field().architecture() ? 386
                                  : scene->parcel_scene()       ? 320
@@ -302,11 +320,12 @@ void draw_stats(const Pacing& pacing, const FrameHistory& frames, const Observer
 int main(int argc, char** argv) {
     const auto options = parse_options({argv + 1, static_cast<std::size_t>(argc - 1)});
     if (!options) {
-        std::fputs("Usage: long-exposure [[--buildings | --parcels | --streets | --roads | --terrain] "
-                   "[--seed UINT32] | "
-                   "--graybox | "
-                   "--reference]\n",
-                   stderr);
+        std::fputs(
+            "Usage: long-exposure [[--coast | --buildings | --parcels | --streets | --roads | --terrain] "
+            "[--seed UINT32] | "
+            "--graybox | "
+            "--reference]\n",
+            stderr);
         return EXIT_FAILURE;
     }
     const Window window;
@@ -319,7 +338,7 @@ int main(int argc, char** argv) {
     Observer observer;
     if (options->scene == Scene::terrain || options->scene == Scene::roads ||
         options->scene == Scene::streets || options->scene == Scene::parcels ||
-        options->scene == Scene::buildings) {
+        options->scene == Scene::buildings || options->scene == Scene::coast) {
         if (!terrain_scene.emplace(options->scene).rebuild(options->seed)) return EXIT_FAILURE;
         observer = terrain_scene->spawn();
     } else if (options->scene == Scene::reference) {
@@ -333,7 +352,7 @@ int main(int argc, char** argv) {
     SceneState state;
     Pacing pacing;
     FrameHistory frames;
-    bool show_stats = options->scene != Scene::buildings;
+    bool show_stats = options->scene != Scene::buildings && options->scene != Scene::coast;
     bool capture = !reference;
     bool captured = false;
     int frame_limit = -1;
@@ -375,6 +394,10 @@ int main(int argc, char** argv) {
                 display.mode = static_cast<TerrainMode>((static_cast<int>(display.mode) + 1) % 4);
             if (IsKeyPressed(KEY_F4)) display.contours = !display.contours;
             if (IsKeyPressed(KEY_F7)) display.features = !display.features;
+            if (options->scene == Scene::coast && IsKeyPressed(KEY_C)) {
+                terrain_scene->toggle_coast();
+                observer.resettle(terrain_scene->field());
+            }
             if (terrain_scene->streets()) {
                 if (terrain_scene->field().development()) {
                     if (IsKeyPressed(KEY_L)) {
@@ -382,7 +405,7 @@ int main(int argc, char** argv) {
                         display.parcel = static_cast<ParcelMode>((static_cast<int>(display.parcel) + 1) %
                                                                  static_cast<int>(ParcelMode::count));
                     }
-                    if (IsKeyPressed(KEY_M) || (options->scene == Scene::buildings && IsKeyPressed(KEY_N))) {
+                    if (IsKeyPressed(KEY_M) || (terrain_scene->built_scene() && IsKeyPressed(KEY_N))) {
                         if (IsKeyPressed(KEY_M))
                             terrain_scene->toggle_preview();
                         else
@@ -419,8 +442,8 @@ int main(int argc, char** argv) {
         else if (!reference)
             observer.update(active ? sample_input() : Input{}, GetFrameTime(), active, solids,
                             terrain_scene ? &terrain_scene->field() : nullptr);
-        else
-            state.update(GetFrameTime(), focused);
+        state.update(GetFrameTime(), reference ? focused : active);
+        display.water_seconds = static_cast<float>(state.water_seconds);
         if (minimized) {
             // Desktop raylib waits for events here unless FLAG_WINDOW_ALWAYS_RUN is set.
             PollInputEvents();

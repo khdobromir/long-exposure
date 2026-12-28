@@ -231,7 +231,7 @@ int main() {
     const char* conflict[]{"--roads", "--terrain"};
     const char* gray_seed[]{"--graybox", "--seed", "2"};
     const auto selected = parse_options(explicit_seed);
-    check(parse_options({})->scene == Scene::buildings &&
+    check(parse_options({})->scene == Scene::coast &&
               parse_options(buildings)->scene == Scene::buildings && parse_options(buildings)->seed == 305 &&
               parse_options(parcels)->scene == Scene::parcels && !parse_options(duplicate) &&
               parse_options(full)->scene == Scene::streets && parse_options(streets)->scene == Scene::roads &&

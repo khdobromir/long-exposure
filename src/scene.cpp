@@ -1,4 +1,5 @@
 #include "scene.hpp"
+#include "region.hpp"
 
 #include <rlgl.h>
 #include <raymath.h>
@@ -122,9 +123,25 @@ TerrainScene::TerrainScene(Scene scene) : material_(LoadMaterialDefault()), scen
     road_mode_ = GetShaderLocation(material_.shader, "roadMode");
     parcel_mode_ = GetShaderLocation(material_.shader, "parcelMode");
     range_ = GetShaderLocation(material_.shader, "elevations");
+    coastal_ = GetShaderLocation(material_.shader, "coastal");
+    crossings_ = GetShaderLocation(material_.shader, "crossings");
+    if (scene_ != Scene::coast) return;
+    sea_ = LoadMaterialDefault();
+    sea_.shader = load_shader("water.frag", "terrain.vert");
+    sky_ = load_shader("sky.frag", "sky.vert");
+    if (!IsShaderValid(sea_.shader) || sea_.shader.id == rlGetShaderIdDefault() || !IsShaderValid(sky_) ||
+        sky_.id == rlGetShaderIdDefault())
+        return;
+    sea_eye_ = GetShaderLocation(sea_.shader, "eye");
+    time_ = GetShaderLocation(sea_.shader, "seconds");
+    sky_forward_ = GetShaderLocation(sky_, "forward");
+    sky_right_ = GetShaderLocation(sky_, "right");
+    sky_up_ = GetShaderLocation(sky_, "up");
 }
 
 TerrainScene::~TerrainScene() {
+    if (sea_.maps) UnloadMaterial(sea_);
+    if (sky_.id) UnloadShader(sky_);
     UnloadMaterial(material_);
 }
 
@@ -202,6 +219,12 @@ bool TerrainScene::toggle_parcels() {
     return false;
 }
 
+void TerrainScene::toggle_coast() {
+    if (scene_ != Scene::coast || comparing_) return;
+    district_only_ = !district_only_;
+    field_->show_coast(!district_only_);
+}
+
 void TerrainScene::toggle_preview() {
     if (!field().development()) return;
     preview_ = !preview_;
@@ -209,13 +232,15 @@ void TerrainScene::toggle_preview() {
 }
 
 void TerrainScene::toggle_buildings() {
-    if (scene_ != Scene::buildings || !field().development()) return;
+    if (!built_scene() || !field().development()) return;
     plots_only_ = !plots_only_;
     preview_ = false;
     field_->show_buildings(!plots_only_);
 }
 
 Observer TerrainScene::spawn() const {
+    if (field().coastal() && field().architecture())
+        return Observer(field(), {{lookout_.x, 0, lookout_.y}, 18, -7, 42});
     if (!network_ || comparing_ || network_->anchors[roads::overlook].node == roads::missing)
         return Observer(field());
     const auto& graph = network_->graph;
@@ -229,6 +254,9 @@ Observer TerrainScene::spawn() const {
 
 bool TerrainScene::rebuild(terrain::Seed seed) try {
     if (eye_ < 0 || mode_ < 0 || contours_ < 0 || range_ < 0 || road_mode_ < 0 || parcel_mode_ < 0)
+        return false;
+    if (scene_ == Scene::coast && (coastal_ < 0 || crossings_ < 0 || sea_eye_ < 0 || time_ < 0 ||
+                                   sky_forward_ < 0 || sky_right_ < 0 || sky_up_ < 0))
         return false;
     const double start = GetTime();
     auto next = terrain::generate(seed);
@@ -274,14 +302,13 @@ bool TerrainScene::rebuild(terrain::Seed seed) try {
             if (plan.sites.empty() || network->unresolved()) return false;
             development = parcels::build_meshes(plan, data, road_data);
             surface->field.develop(std::move(plan));
-            if (scene_ == Scene::buildings) {
+            if (built_scene()) {
                 auto& field = surface->field;
                 field.build(*local, seed);
                 buildings::shade_pads(development.mask, *field.development(), *field.architecture());
                 const auto& lots = field.architecture()->lots;
                 for (roads::Id i = 0; i < lots.size(); i++)
                     buildings::append(architecture, field.development()->sites[i], lots[i]);
-                field.show_buildings(!preview_ && !plots_only_);
             }
         }
         original = std::move(next);
@@ -289,6 +316,16 @@ bool TerrainScene::rebuild(terrain::Seed seed) try {
         surface.reset();
         timing.road_mesh = (GetTime() - built) * 1000;
     }
+    coast::Region region;
+    if (scene_ == Scene::coast) {
+        const double begin = GetTime();
+        region = coast::generate(next, seed);
+        next.show_coast(!district_only_);
+        timing.regional = (GetTime() - begin) * 1000;
+    }
+    next.show_buildings(!preview_ && !plots_only_);
+    std::vector<Part> landscape(region.land.empty() ? 0 : region.land.size() + 1),
+        water(region.land.empty() ? 0 : 1);
     std::vector<Part> parts(data.size()), streets(road_data.size()),
         steps(stair_data.indices.empty() ? 0 : 1), comparison, sites(development.terraces.size()),
         proxies(development.proxies.size()), buildings(architecture.size());
@@ -318,6 +355,15 @@ bool TerrainScene::rebuild(terrain::Seed seed) try {
         !upload_batches(development.proxies, proxies, proxy_triangles) ||
         !upload_batches(architecture, buildings, building_triangles))
         return false;
+    int regional = 0;
+    if (!landscape.empty()) {
+        for (std::size_t i = 0; i < region.land.size(); i++)
+            if (!landscape[i].upload(region.land[i])) return false;
+        if (!landscape.back().upload(region.port.surface, nullptr, region.port.material.data()) ||
+            !water.front().upload(region.water))
+            return false;
+        for (const auto& part : landscape) regional += part.mesh.triangleCount;
+    }
     const int components = network ? (local ? local->graph : network->graph).components() : 0;
     if (comparing_ && !upload_original(*original, comparison)) return false;
     if (parcel_scene()) {
@@ -334,6 +380,11 @@ bool TerrainScene::rebuild(terrain::Seed seed) try {
     }
     timing.upload = (GetTime() - upload) * 1000;
     // Commit only a complete replacement. Local parts release the previous VAOs.
+    landscape_.swap(landscape);
+    water_.swap(water);
+    approaches_ = region.approaches;
+    lookout_ = region.lookout;
+    landscape_triangles_ = regional;
     meshes_.swap(parts);
     streets_.swap(streets);
     steps_.swap(steps);
@@ -551,18 +602,40 @@ void draw_features(const terrain::Field& field) {
 
 void TerrainScene::draw(const View& view, TerrainDisplay display) const {
     ClearBackground({210, 222, 228, 255});
-    DrawRectangleGradientV(0, 0, GetScreenWidth(), GetScreenHeight(), {150, 182, 205, 255},
-                           {235, 235, 227, 255});
+    const int coast = field().coastal();
+    if (coast) {
+        const auto forward = view.direction();
+        const float h = std::tan(view.fov * DEG2RAD * .5f);
+        const auto lateral = Vector3Normalize(Vector3CrossProduct(forward, {0, 1, 0}));
+        const auto right = lateral * (h * static_cast<float>(GetRenderWidth()) /
+                                      static_cast<float>(std::max(1, GetRenderHeight())));
+        const auto up = Vector3CrossProduct(lateral, forward) * h;
+        SetShaderValue(sky_, sky_forward_, &forward, SHADER_UNIFORM_VEC3);
+        SetShaderValue(sky_, sky_right_, &right, SHADER_UNIFORM_VEC3);
+        SetShaderValue(sky_, sky_up_, &up, SHADER_UNIFORM_VEC3);
+        BeginShaderMode(sky_);
+        DrawRectangle(0, 0, GetScreenWidth(), GetScreenHeight(), WHITE);
+        EndShaderMode();
+    } else
+        DrawRectangleGradientV(0, 0, GetScreenWidth(), GetScreenHeight(), {150, 182, 205, 255},
+                               {235, 235, 227, 255});
     const Camera3D camera{
         view.position, view.position + view.direction(), {0, 1, 0}, view.fov, CAMERA_PERSPECTIVE};
     const double near_plane = rlGetCullDistanceNear(), far_plane = rlGetCullDistanceFar();
-    rlSetClipPlanes(0.08, 620);
+    // Keep one depth buffer across the shore. Increase the near distance
+    // above the entire district, where the camera cannot approach a roof.
+    if (coast)
+        rlSetClipPlanes(std::clamp((view.position.y - 80.) * .04, .18, 4.), 11000);
+    else
+        rlSetClipPlanes(0.08, 620);
     BeginMode3D(camera);
     rlSetClipPlanes(near_plane, far_plane);
     const bool earthwork = !comparing_ && network_ && display.road == RoadMode::earthwork;
     const int mode = earthwork ? 4 : static_cast<int>(display.mode), contours = display.contours;
     const Vector2 range{field().minimum(), field().maximum()};
     SetShaderValue(material_.shader, eye_, &view.position, SHADER_UNIFORM_VEC3);
+    SetShaderValue(material_.shader, coastal_, &coast, SHADER_UNIFORM_INT);
+    if (coast) SetShaderValue(material_.shader, crossings_, &approaches_, SHADER_UNIFORM_VEC2);
     SetShaderValue(material_.shader, mode_, &mode, SHADER_UNIFORM_INT);
     SetShaderValue(material_.shader, contours_, &contours, SHADER_UNIFORM_INT);
     SetShaderValue(material_.shader, range_, &range, SHADER_UNIFORM_VEC2);
@@ -597,6 +670,18 @@ void TerrainScene::draw(const View& view, TerrainDisplay display) const {
             draw_sites(*plan, field(), display.parcel);
         }
         if (local_) draw_local(*local_, field(), display.road);
+    }
+    if (coast) {
+        int layer = -3;
+        SetShaderValue(material_.shader, road_mode_, &layer, SHADER_UNIFORM_INT);
+        for (std::size_t i = 0; i + 1 < landscape_.size(); i++)
+            DrawMesh(landscape_[i].mesh, material_, MatrixIdentity());
+        layer = 43;
+        SetShaderValue(material_.shader, road_mode_, &layer, SHADER_UNIFORM_INT);
+        DrawMesh(landscape_.back().mesh, material_, MatrixIdentity());
+        SetShaderValue(sea_.shader, sea_eye_, &view.position, SHADER_UNIFORM_VEC3);
+        SetShaderValue(sea_.shader, time_, &display.water_seconds, SHADER_UNIFORM_FLOAT);
+        DrawMesh(water_.front().mesh, sea_, MatrixIdentity());
     }
     if (display.features) draw_features(field());
     if (network_ && !comparing_) draw_paths(*network_, field(), view, display.road);

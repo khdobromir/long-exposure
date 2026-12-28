@@ -3,6 +3,7 @@
 #include <raylib.h>
 
 #include <array>
+#include <optional>
 #include <span>
 
 namespace terrain {
@@ -55,6 +56,12 @@ public:
     [[nodiscard]] float fade() const { return fade_; }
 
 private:
+    struct CoastalPose {
+        View view, ground;
+        bool aerial;
+    };
+    std::optional<CoastalPose> suspended_;
+    bool coastal_{};
     View view_, ground_;
     Vector3 velocity_{};
     bool aerial_{}, returning_{};

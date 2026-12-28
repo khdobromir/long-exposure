@@ -44,9 +44,16 @@ int main() {
         return 1;
     }
 
+    SceneState cycle;
+    cycle.water_seconds = 127.95;
+    cycle.update(.1f, true);
+    if (std::abs(cycle.water_seconds - .05) > 1e-6 ||
+        std::abs(slow.water_seconds - fast.water_seconds) > 1e-6 || slow.water_seconds < .99)
+        return 1;
+    const auto paused = slow.water_seconds;
     const float previous = slow.angle;
     slow.update(0.05f, false);
-    if (slow.angle != previous) {
+    if (slow.angle != previous || paused != slow.water_seconds) {
         std::puts("The scene moved while unfocused");
         return 1;
     }

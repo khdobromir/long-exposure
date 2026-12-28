@@ -6,9 +6,9 @@
 #include <optional>
 #include <string_view>
 
-enum class Scene { buildings, parcels, streets, roads, terrain, graybox, reference };
+enum class Scene { coast, buildings, parcels, streets, roads, terrain, graybox, reference };
 struct Options {
-    Scene scene{Scene::buildings};
+    Scene scene{Scene::coast};
     terrain::Seed seed{terrain::default_seed};
 };
 
@@ -37,7 +37,9 @@ inline std::optional<Options> parse_options(std::span<const char* const> args) {
                 result.scene = Scene::streets;
             else if (flag == "--parcels")
                 result.scene = Scene::parcels;
-            else if (flag != "--buildings")
+            else if (flag == "--buildings")
+                result.scene = Scene::buildings;
+            else if (flag != "--coast")
                 return {};
             scene = true;
         }

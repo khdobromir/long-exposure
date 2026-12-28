@@ -1,5 +1,6 @@
 #include "exploration.hpp"
 #include "terrain.hpp"
+#include "waterfront.hpp"
 #include "buildings.hpp"
 
 #include <raymath.h>
@@ -118,14 +119,37 @@ void slide(Vector3& p, Vector3 delta, const terrain::Field& field) {
     p.z = pos.y;
 }
 
+// Project onto the tangent instead of pushing straight inland, which
+// would accelerate a lateral step on the steep returns of the basin.
+void slide_quay(Vector3 start, Vector3& p) {
+    const float limit = coast::walking_limit(p.x, tuning::radius);
+    if (p.z >= limit) return;
+    const auto step = p - start;
+    const float here = coast::walking_limit(start.x, tuning::radius);
+    const float slope = std::abs(step.x) > .0001f ? (limit - here) / step.x
+                                                  : (coast::walking_limit(p.x + .01f, tuning::radius) -
+                                                     coast::walking_limit(p.x - .01f, tuning::radius)) /
+                                                        .02f;
+    const float adjustment = (limit - p.z) / (1 + slope * slope);
+    p.x -= adjustment * slope;
+    p.z = std::max(p.z + adjustment, coast::walking_limit(p.x, tuning::radius));
+    if (Vector3LengthSqr(p - start) > Vector3LengthSqr(step) + .0001f)
+        p = {start.x, start.y, std::max(start.z + step.z, here)};
+}
+
 void settle(Vector3& p, bool flying, const terrain::Field& field) {
     const auto grid = field.grid();
     const float x = std::max(0.f, grid.half_x() - tuning::radius);
     const float z = std::max(0.f, grid.half_z() - tuning::radius);
     p.x = std::clamp(p.x, -x, x);
-    p.z = std::clamp(p.z, -z, z);
-    const float floor = field.ground(p.x, p.z);
-    p.y = flying ? std::clamp(p.y, floor + tuning::radius, floor + tuning::ceiling) : floor + tuning::eye;
+    float low = -z;
+    if (field.coastal()) low = flying ? coast::flight_limit : coast::walking_limit(p.x, tuning::radius);
+    p.z = std::clamp(p.z, low, z);
+    float floor = field.ground(p.x, p.z);
+    const float top = field.coastal() ? coast::ceiling : floor + tuning::ceiling;
+    if (field.coastal() && flying && p.z < -200 && p.z >= coast::walking_limit(p.x, tuning::radius) - 1.5f)
+        floor = coast::deck + .22f;
+    p.y = flying ? std::clamp(p.y, floor + tuning::radius, top) : floor + tuning::eye;
 }
 
 // Resolve horizontal travel at the old altitude, then take the vertical step.
@@ -217,6 +241,23 @@ Observer::Observer(const terrain::Field& field, View start) : view_(start) {
 }
 
 void Observer::resettle(const terrain::Field& field) {
+    if (coastal_ && !field.coastal()) {
+        const auto p = view_.position;
+        if (p.z < -field.grid().half_z() + tuning::radius ||
+            (aerial_ && (ground_.position.z < -field.grid().half_z() + tuning::radius ||
+                         p.y > field.ground(p.x, p.z) + tuning::ceiling)))
+            suspended_ = CoastalPose{view_, ground_, aerial_};
+    }
+    if (field.coastal() && suspended_) {
+        view_ = suspended_->view;
+        ground_ = suspended_->ground;
+        aerial_ = suspended_->aerial;
+        suspended_.reset();
+        velocity_ = {};
+        returning_ = false;
+        lift_ = fade_ = 0;
+    }
+    coastal_ = field.coastal();
     if (field.development()) slide(aerial_ ? ground_.position : view_.position, {}, field);
     if (aerial_ && field.architecture()) fly_district(view_.position, {}, field);
     settle(view_.position, aerial_, field);
@@ -281,6 +322,7 @@ void Observer::update(Input input, float seconds, bool active, std::span<const B
                 fly_district(view_.position, delta, *field);
             else
                 view_.position += delta;
+            if (field->coastal() && !aerial_ && view_.position.z < -200) slide_quay(start, view_.position);
             settle(view_.position, aerial_, *field);
         } else
             move(view_.position, delta, aerial_, obstacles);

@@ -68,10 +68,11 @@ struct TerrainDisplay {
     bool contours{}, features{};
     RoadMode road{};
     ParcelMode parcel{};
+    float water_seconds{};
 };
 
 struct TerrainTimings {
-    double generation{}, construction{}, upload{}, integration{}, road_mesh{},
+    double generation{}, construction{}, upload{}, integration{}, road_mesh{}, regional{},
         total{}; // elapsed milliseconds
 };
 
@@ -91,7 +92,13 @@ public:
     [[nodiscard]] bool primary_only() const { return primary_only_; }
     [[nodiscard]] bool toggle_primary();
     [[nodiscard]] bool toggle_parcels();
-    bool parcel_scene() const { return scene_ == Scene::parcels || scene_ == Scene::buildings; }
+    bool built_scene() const { return scene_ == Scene::buildings || scene_ == Scene::coast; }
+    bool parcel_scene() const { return scene_ == Scene::parcels || built_scene(); }
+    void toggle_coast();
+    Vector2 lookout() const { return lookout_; }
+    Vector2 approaches() const { return approaches_; }
+    int landscape_triangles() const { return landscape_triangles_; }
+    int water_triangles() const { return water_.empty() ? 0 : water_.front().mesh.triangleCount; }
     bool preview() const { return preview_ && field().development(); }
     void toggle_preview();
     void toggle_buildings();
@@ -103,16 +110,18 @@ public:
     [[nodiscard]] int sections() const {
         return static_cast<int>(comparing_
                                     ? comparison_.size()
-                                    : meshes_.size() + streets_.size() + steps_.size() + sites_.size() +
+                                    : (field().coastal() ? landscape_.size() + water_.size() : 0) +
+                                          meshes_.size() + streets_.size() + steps_.size() + sites_.size() +
                                           (preview()                ? proxies_.size()
                                            : field().architecture() ? buildings_.size()
                                                                     : 0));
     }
     [[nodiscard]] int triangles() const {
         return comparing_ ? 2 * field().grid().nx * field().grid().nz
-                          : triangles_ + (preview()                ? proxy_triangles_
-                                          : field().architecture() ? building_triangles_
-                                                                   : 0);
+                          : triangles_ + (field().coastal() ? landscape_triangles_ + water_triangles() : 0) +
+                                (preview()                ? proxy_triangles_
+                                 : field().architecture() ? building_triangles_
+                                                          : 0);
     }
     [[nodiscard]] TerrainTimings timings() const { return timings_; }
     void draw(const View& view, TerrainDisplay display) const;
@@ -130,6 +139,13 @@ private:
 
     static bool upload_original(const terrain::Field& field, std::vector<Part>& parts);
     Material material_{};
+    Material sea_{};
+    Shader sky_{};
+    int sea_eye_{-1}, time_{-1}, sky_forward_{-1}, sky_right_{-1}, sky_up_{-1};
+    int coastal_{-1}, crossings_{-1}, landscape_triangles_{};
+    Vector2 approaches_{}, lookout_{};
+    bool district_only_{};
+    std::vector<Part> landscape_, water_;
     Scene scene_;
     bool primary_only_{}, comparing_{}, streets_only_{}, preview_{}, plots_only_{};
     int road_mode_{-1}, parcel_mode_{-1};
