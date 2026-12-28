@@ -1,5 +1,5 @@
 #include "terrain.hpp"
-#include "parcels.hpp"
+#include "buildings.hpp"
 
 #include <raymath.h>
 
@@ -77,6 +77,13 @@ Sample Field::sample(float x, float z) const {
 
 void Field::develop(parcels::Plan plan) {
     plan_ = std::make_shared<const parcels::Plan>(std::move(plan));
+    buildings_.reset();
+}
+
+void Field::build(const streets::District& district, Seed seed) {
+    if (!plan_) throw std::logic_error("Buildings need developed sites");
+    buildings_ = std::make_shared<const buildings::Layout>(buildings::compose(*this, district, seed));
+    occupied_ = true;
 }
 
 float Field::ground(float x, float z) const {

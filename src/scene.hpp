@@ -5,7 +5,7 @@
 #include "road_surface.hpp"
 #include "options.hpp"
 #include "streets.hpp"
-#include "parcel_mesh.hpp"
+#include "buildings.hpp"
 
 #include <optional>
 
@@ -68,7 +68,6 @@ struct TerrainDisplay {
     bool contours{}, features{};
     RoadMode road{};
     ParcelMode parcel{};
-    bool proxies{};
 };
 
 struct TerrainTimings {
@@ -92,20 +91,28 @@ public:
     [[nodiscard]] bool primary_only() const { return primary_only_; }
     [[nodiscard]] bool toggle_primary();
     [[nodiscard]] bool toggle_parcels();
-    bool parcel_scene() const { return scene_ == Scene::parcels; }
+    bool parcel_scene() const { return scene_ == Scene::parcels || scene_ == Scene::buildings; }
+    bool preview() const { return preview_ && field().development(); }
+    void toggle_preview();
+    void toggle_buildings();
     [[nodiscard]] int road_triangles() const { return road_triangles_; }
     [[nodiscard]] int components() const { return components_; }
     [[nodiscard]] bool comparing() const { return comparing_; }
     [[nodiscard]] bool compare();
     [[nodiscard]] Observer spawn() const;
-    [[nodiscard]] int sections(bool proxies = false) const {
-        return static_cast<int>(comparing_ ? comparison_.size()
-                                           : meshes_.size() + streets_.size() + steps_.size() +
-                                                 sites_.size() + (proxies ? proxies_.size() : 0));
+    [[nodiscard]] int sections() const {
+        return static_cast<int>(comparing_
+                                    ? comparison_.size()
+                                    : meshes_.size() + streets_.size() + steps_.size() + sites_.size() +
+                                          (preview()                ? proxies_.size()
+                                           : field().architecture() ? buildings_.size()
+                                                                    : 0));
     }
-    [[nodiscard]] int triangles(bool proxies = false) const {
+    [[nodiscard]] int triangles() const {
         return comparing_ ? 2 * field().grid().nx * field().grid().nz
-                          : triangles_ + (proxies ? proxy_triangles_ : 0);
+                          : triangles_ + (preview()                ? proxy_triangles_
+                                          : field().architecture() ? building_triangles_
+                                                                   : 0);
     }
     [[nodiscard]] TerrainTimings timings() const { return timings_; }
     void draw(const View& view, TerrainDisplay display) const;
@@ -124,14 +131,14 @@ private:
     static bool upload_original(const terrain::Field& field, std::vector<Part>& parts);
     Material material_{};
     Scene scene_;
-    bool primary_only_{}, comparing_{}, streets_only_{};
+    bool primary_only_{}, comparing_{}, streets_only_{}, preview_{}, plots_only_{};
     int road_mode_{-1}, parcel_mode_{-1};
     int eye_{-1}, mode_{-1}, contours_{-1}, range_{-1};
     std::optional<terrain::Field> field_, original_;
     std::optional<roads::Network> network_;
     std::optional<streets::District> local_;
-    std::vector<Part> meshes_, streets_, steps_, comparison_, sites_, proxies_;
+    std::vector<Part> meshes_, streets_, steps_, comparison_, sites_, proxies_, buildings_;
     terrain::Seed seed_{};
-    int triangles_{}, road_triangles_{}, proxy_triangles_{}, components_{};
+    int triangles_{}, road_triangles_{}, proxy_triangles_{}, building_triangles_{}, components_{};
     TerrainTimings timings_;
 };

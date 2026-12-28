@@ -135,7 +135,10 @@ bool check_parcels() {
         return color;
     };
     auto plain = sample({});
-    if (!plain.a || ColorIsEqual(plain, sample({.proxies = true})) ||
+    scene.toggle_preview();
+    const auto preview = sample({});
+    scene.toggle_preview();
+    if (!plain.a || ColorIsEqual(plain, preview) ||
         ColorIsEqual(plain, sample({.parcel = ParcelMode::sites})))
         return false;
     if (!scene.compare() || scene.field().development() || scene.toggle_parcels() || !scene.compare())
@@ -148,6 +151,53 @@ bool check_parcels() {
     observer.resettle(scene.field());
     auto v = observer.view().position;
     return std::abs(v.y - scene.field().ground(v.x, v.z) - tuning::eye) < 0.0001f;
+}
+
+bool check_buildings() {
+    TerrainScene scene(Scene::buildings);
+    if (!scene.rebuild(42) || !scene.field().architecture()) return false;
+    const auto& lots = scene.field().architecture()->lots;
+    const auto& sites = scene.field().development()->sites;
+    const auto i =
+        static_cast<roads::Id>(std::ranges::find(lots, false, &buildings::Building::view_gap) - lots.begin());
+    if (i == lots.size()) return false;
+    auto b = lots[i];
+    auto s = sites[i];
+    const auto p = s.at((b.upper.left + b.upper.right) / 2, (b.upper.front + b.upper.back) / 2);
+    const auto sample = [&]() {
+        BeginDrawing();
+        scene.draw({{p.x, s.level + 25, p.y}, 0, -89.99f, 46}, {});
+        auto frame = LoadImageFromScreen();
+        EndDrawing();
+        if (!IsImageValid(frame)) return Color{};
+        const auto color = GetImageColor(frame, frame.width / 2, frame.height / 2);
+        UnloadImage(frame);
+        return color;
+    };
+    const auto built = sample();
+    const auto count = scene.triangles();
+    scene.toggle_preview();
+    if (!built.a || scene.field().architecture() || !scene.preview() || ColorIsEqual(built, sample()))
+        return false;
+    scene.toggle_preview();
+    scene.toggle_buildings();
+    if (scene.field().architecture() || scene.triangles() >= count || ColorIsEqual(built, sample()))
+        return false;
+    Observer observer(scene.field(), {{p.x, 0, p.y}});
+    observer.update({.toggle = true}, 0, true, {}, &scene.field());
+    scene.toggle_buildings();
+    observer.resettle(scene.field());
+    if (!scene.field().architecture() || !ColorIsEqual(built, sample()) ||
+        observer.view().position.y < s.level + b.deck())
+        return false;
+    if (!scene.compare() || scene.field().architecture() || !scene.compare() || !scene.toggle_parcels() ||
+        scene.field().architecture() || !scene.toggle_parcels() || !scene.field().architecture() ||
+        scene.triangles() != count)
+        return false;
+    scene.toggle_preview();
+    if (!scene.rebuild(43) || !scene.preview() || scene.field().architecture()) return false;
+    scene.toggle_preview();
+    return scene.field().architecture() && scene.seed() == 43 && sample().a;
 }
 
 bool check_scene() {
@@ -172,7 +222,8 @@ bool check_scene() {
 int main(int argc, char** argv) {
     const bool baseline = argc == 1 || (argc == 2 && std::string_view(argv[1]) == "--baseline");
     const bool parcels = argc == 1 || (argc == 2 && std::string_view(argv[1]) == "--parcels");
-    if (!baseline && !parcels) return 2;
+    const bool buildings = argc == 1 || (argc == 2 && std::string_view(argv[1]) == "--buildings");
+    if (!baseline && !parcels && !buildings) return 2;
     SetConfigFlags(FLAG_WINDOW_HIDDEN);
     InitWindow(320, 180, "Long Exposure render test");
     if (!IsWindowReady()) return 1;
@@ -180,6 +231,7 @@ int main(int argc, char** argv) {
     if (baseline)
         success = check_scene() && check_city() && check_terrain() && check_roads() && check_streets();
     if (parcels) success = check_parcels() && success;
+    if (buildings) success = check_buildings() && success;
     CloseWindow();
     return success ? 0 : 1;
 }

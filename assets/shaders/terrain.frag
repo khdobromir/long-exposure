@@ -159,8 +159,20 @@ vec3 development(vec3 n) {
 
 void main() {
     vec3 n = normalize(normal);
-    if (roadMode == 40) {
-        finalColor = vec4(development(n),1.0);
+    if (roadMode == 41) {
+        float sun = max(dot(n, normalize(vec3(-0.88, 0.82, -0.37))), 0.0);
+        float shade = bands.w < -0.5 ? 1.0 : 0.74 + 0.26 * smoothstep(0.0, 0.48, bands.w);
+        vec3 ambient = vec3(0.48, 0.55, 0.66) + n.y * 0.14 + n.z * 0.054;
+        vec3 lit = bands.rgb * (ambient + sun * vec3(0.73, 0.62, 0.48)) * shade;
+        float haze = 1.0 - exp(-0.0025 * distance(eye.xz, position.xz));
+        finalColor = vec4(mix(lit, vec3(0.81, 0.86, 0.89), haze), 1.0);
+        return;
+    }
+    if (roadMode == 40 || roadMode == 42) {
+        vec3 color = development(n);
+        if (roadMode == 42 && parcelMode == 0 && mode == 0 && n.y > 0.9)
+            color *= texture(texture0, position.xz / vec2(textureSize(texture0, 0)) + 0.5).a;
+        finalColor = vec4(color,1.0);
         return;
     }
     if (roadMode >= 20) {

@@ -1,6 +1,6 @@
 #include "exploration.hpp"
 #include "terrain.hpp"
-#include "parcels.hpp"
+#include "buildings.hpp"
 
 #include <raymath.h>
 
@@ -60,8 +60,28 @@ void clip_slope(Vector3 p, Vector3& next, bool flying, Vector3 low, Vector3 high
     next.y = eye_height(entry, p.y, flying);
 }
 
+// Return the shortest outward displacement, including after a layer change.
+Vector2 correction(buildings::Rect q, Vector2 p) {
+    const Vector2 v = p - Vector2Clamp(p, {q.left, q.front}, {q.right, q.back});
+    const float d = Vector2Length(v);
+    if (d >= tuning::radius - .00002f) return {};
+    if (d > 1e-6f) return v * ((tuning::radius - d) / d);
+    const auto r = q.expand(tuning::radius);
+    const Vector2 directions[]{{r.left - p.x, 0}, {r.right - p.x, 0}, {0, r.front - p.y}, {0, r.back - p.y}};
+    return *std::ranges::min_element(directions, {}, Vector2LengthSqr);
+}
+
+bool repel(Vector2& p, const parcels::Site& site, buildings::Rect rect) {
+    const auto v = correction(rect, site.local(p));
+    if (v.x == 0 && v.y == 0) return false;
+    p += site.tangent * v.x + site.inward * v.y;
+    return true;
+}
+
 // Project the walking disc out of both sides of high edges, including ends at gates.
-void slide(Vector3& p, Vector3 delta, const parcels::Plan& plan) {
+void slide(Vector3& p, Vector3 delta, const terrain::Field& field) {
+    const auto& plan = *field.development();
+    const auto* layout = field.architecture();
     auto pos = Vector2{p.x, p.z};
     const int steps = std::max(1, static_cast<int>(std::ceil(Vector3Length(delta) / .14f)));
     const auto step = Vector2{delta.x, delta.z} / static_cast<float>(steps);
@@ -71,6 +91,7 @@ void slide(Vector3& p, Vector3 delta, const parcels::Plan& plan) {
             bool changed = false;
             for (auto id : plan.near(next)) {
                 const auto& site = plan.sites[id];
+                if (layout && !layout->lots[id].view_gap) changed |= repel(next, site, layout->lots[id].base);
                 for (auto i = site.first_wall; i < site.first_wall + site.wall_count; i++) {
                     const auto& wall = plan.walls[i];
                     const auto d = wall.b - wall.a;
@@ -105,6 +126,44 @@ void settle(Vector3& p, bool flying, const terrain::Field& field) {
     p.z = std::clamp(p.z, -z, z);
     const float floor = field.ground(p.x, p.z);
     p.y = flying ? std::clamp(p.y, floor + tuning::radius, floor + tuning::ceiling) : floor + tuning::eye;
+}
+
+// Resolve horizontal travel at the old altitude, then take the vertical step.
+// The same vertical pass lifts a camera caught inside a replacement building.
+void fly_district(Vector3& p, Vector3 delta, const terrain::Field& field) {
+    const auto& plan = *field.development();
+    const auto& buildings = field.architecture()->lots;
+    const int steps = std::max(1, static_cast<int>(std::ceil(Vector3Length(delta) / .14f)));
+    const Vector3 step = delta / static_cast<float>(steps);
+    for (int k = 0; k < steps; k++) {
+        auto next = Vector2{p.x + step.x, p.z + step.z};
+        if (step.x != 0 || step.z != 0) {
+            for (int pass = 0; pass < 4; pass++) {
+                bool blocked = false;
+                for (auto id : plan.near(next)) {
+                    const auto& s = plan.sites[id];
+                    buildings[id].solids([&](buildings::Rect q, float low, float high) {
+                        if (p.y > s.level + low - tuning::radius + .00002f &&
+                            p.y < s.level + high + tuning::radius - .00002f)
+                            blocked |= repel(next, s, q);
+                    });
+                }
+                if (!blocked) break;
+            }
+        }
+        const float previous = p.y;
+        p = {next.x, p.y + step.y, next.y};
+        settle(p, true, field);
+        for (auto id : plan.near(next)) {
+            const auto& s = plan.sites[id];
+            const auto local = s.local(next);
+            buildings[id].solids([&](buildings::Rect q, float low, float high) {
+                const float bottom = s.level + low - tuning::radius, top = s.level + high + tuning::radius;
+                if (p.y <= bottom || p.y >= top || Vector2LengthSqr(correction(q, local)) == 0) return;
+                p.y = previous <= bottom + .00002f && step.y > 0 ? bottom : top;
+            });
+        }
+    }
 }
 
 void move(Vector3& p, Vector3 delta, bool flying, std::span<const BoundingBox> boxes) {
@@ -158,7 +217,8 @@ Observer::Observer(const terrain::Field& field, View start) : view_(start) {
 }
 
 void Observer::resettle(const terrain::Field& field) {
-    if (auto plan = field.development()) slide(aerial_ ? ground_.position : view_.position, {}, *plan);
+    if (field.development()) slide(aerial_ ? ground_.position : view_.position, {}, field);
+    if (aerial_ && field.architecture()) fly_district(view_.position, {}, field);
     settle(view_.position, aerial_, field);
     if (aerial_) settle(ground_.position, false, field);
 }
@@ -216,7 +276,9 @@ void Observer::update(Input input, float seconds, bool active, std::span<const B
         const auto start = view_.position;
         if (field) {
             if (!aerial_ && field->development())
-                slide(view_.position, delta, *field->development());
+                slide(view_.position, delta, *field);
+            else if (aerial_ && field->architecture())
+                fly_district(view_.position, delta, *field);
             else
                 view_.position += delta;
             settle(view_.position, aerial_, *field);

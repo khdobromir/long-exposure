@@ -12,6 +12,13 @@ namespace parcels {
 struct Plan;
 }
 
+namespace buildings {
+struct Layout;
+}
+namespace streets {
+struct District;
+}
+
 namespace terrain {
 using Seed = std::uint32_t;
 constexpr Seed default_seed = 42;
@@ -47,12 +54,17 @@ public:
     float ground(float x, float z) const;
     void develop(parcels::Plan plan);
     const parcels::Plan* development() const { return plan_.get(); }
+    void build(const streets::District& district, Seed seed);
+    void show_buildings(bool active) { occupied_ = active; }
+    const buildings::Layout* architecture() const { return occupied_ ? buildings_.get() : nullptr; }
     std::size_t contact_bytes() const {
         return stair_at_.capacity() + stairs_.capacity() * sizeof(streets::Stairway);
     }
 
 private:
     std::shared_ptr<const parcels::Plan> plan_;
+    std::shared_ptr<const buildings::Layout> buildings_;
+    bool occupied_{};
     Grid grid_;
     std::vector<float> heights_;
     float minimum_, maximum_;

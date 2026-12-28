@@ -223,6 +223,7 @@ int main() {
     const char* negative[]{"--seed", "-1"};
     const char* mixed[]{"--graybox", "--reference"};
     const char* unknown[]{"--seed", "42x"};
+    const char* buildings[]{"--buildings", "--seed", "305"};
     const char* parcels[]{"--parcels", "--seed", "42"};
     const char* duplicate[]{"--parcels", "--streets"};
     const char* full[]{"--streets", "--seed", "42"};
@@ -230,12 +231,14 @@ int main() {
     const char* conflict[]{"--roads", "--terrain"};
     const char* gray_seed[]{"--graybox", "--seed", "2"};
     const auto selected = parse_options(explicit_seed);
-    check(parse_options({})->scene == Scene::parcels && parse_options(parcels)->scene == Scene::parcels &&
-              !parse_options(duplicate) && parse_options(full)->scene == Scene::streets &&
-              parse_options(streets)->scene == Scene::roads && !parse_options(conflict) &&
-              !parse_options(gray_seed) && selected && selected->scene == Scene::terrain &&
-              selected->seed == 4294967295u && !parse_options(bad_seed) && !parse_options(negative) &&
-              !parse_options(mixed) && !parse_options(unknown),
+    check(parse_options({})->scene == Scene::buildings &&
+              parse_options(buildings)->scene == Scene::buildings && parse_options(buildings)->seed == 305 &&
+              parse_options(parcels)->scene == Scene::parcels && !parse_options(duplicate) &&
+              parse_options(full)->scene == Scene::streets && parse_options(streets)->scene == Scene::roads &&
+              !parse_options(conflict) && !parse_options(gray_seed) && selected &&
+              selected->scene == Scene::terrain && selected->seed == 4294967295u &&
+              !parse_options(bad_seed) && !parse_options(negative) && !parse_options(mixed) &&
+              !parse_options(unknown),
           "Scene selection or unsigned seed parsing");
     queries();
     generation();

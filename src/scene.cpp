@@ -202,6 +202,19 @@ bool TerrainScene::toggle_parcels() {
     return false;
 }
 
+void TerrainScene::toggle_preview() {
+    if (!field().development()) return;
+    preview_ = !preview_;
+    field_->show_buildings(!preview_ && !plots_only_);
+}
+
+void TerrainScene::toggle_buildings() {
+    if (scene_ != Scene::buildings || !field().development()) return;
+    plots_only_ = !plots_only_;
+    preview_ = false;
+    field_->show_buildings(!plots_only_);
+}
+
 Observer TerrainScene::spawn() const {
     if (!network_ || comparing_ || network_->anchors[roads::overlook].node == roads::missing)
         return Observer(field());
@@ -251,6 +264,7 @@ bool TerrainScene::rebuild(terrain::Seed seed) try {
     std::vector<roads::RoadMesh> road_data;
     terrain::Section stair_data;
     parcels::Meshes development;
+    std::vector<parcels::Batch> architecture;
     if (surface) {
         const double built = GetTime();
         road_data = roads::extract_roads(*surface, data);
@@ -260,6 +274,15 @@ bool TerrainScene::rebuild(terrain::Seed seed) try {
             if (plan.sites.empty() || network->unresolved()) return false;
             development = parcels::build_meshes(plan, data, road_data);
             surface->field.develop(std::move(plan));
+            if (scene_ == Scene::buildings) {
+                auto& field = surface->field;
+                field.build(*local, seed);
+                buildings::shade_pads(development.mask, *field.development(), *field.architecture());
+                const auto& lots = field.architecture()->lots;
+                for (roads::Id i = 0; i < lots.size(); i++)
+                    buildings::append(architecture, field.development()->sites[i], lots[i]);
+                field.show_buildings(!preview_ && !plots_only_);
+            }
         }
         original = std::move(next);
         next = std::move(surface->field);
@@ -268,7 +291,7 @@ bool TerrainScene::rebuild(terrain::Seed seed) try {
     }
     std::vector<Part> parts(data.size()), streets(road_data.size()),
         steps(stair_data.indices.empty() ? 0 : 1), comparison, sites(development.terraces.size()),
-        proxies(development.proxies.size());
+        proxies(development.proxies.size()), buildings(architecture.size());
     int triangles = 0, road_triangles = 0;
     const double upload = GetTime();
     for (std::size_t i = 0; i < parts.size(); ++i) {
@@ -283,7 +306,7 @@ bool TerrainScene::rebuild(terrain::Seed seed) try {
         if (!steps.front().upload(stair_data)) return false;
         road_triangles += steps.front().mesh.triangleCount;
     }
-    int proxy_triangles = 0;
+    int proxy_triangles = 0, building_triangles = 0;
     const auto upload_batches = [](auto& batches, auto& targets, int& count) {
         for (std::size_t i = 0; i < targets.size(); ++i) {
             if (!targets[i].upload(batches[i].surface, nullptr, batches[i].material.data())) return false;
@@ -292,7 +315,8 @@ bool TerrainScene::rebuild(terrain::Seed seed) try {
         return true;
     };
     if (!upload_batches(development.terraces, sites, triangles) ||
-        !upload_batches(development.proxies, proxies, proxy_triangles))
+        !upload_batches(development.proxies, proxies, proxy_triangles) ||
+        !upload_batches(architecture, buildings, building_triangles))
         return false;
     const int components = network ? (local ? local->graph : network->graph).components() : 0;
     if (comparing_ && !upload_original(*original, comparison)) return false;
@@ -315,6 +339,8 @@ bool TerrainScene::rebuild(terrain::Seed seed) try {
     steps_.swap(steps);
     sites_.swap(sites);
     proxies_.swap(proxies);
+    buildings_.swap(buildings);
+    building_triangles_ = building_triangles;
     proxy_triangles_ = proxy_triangles;
     local_ = std::move(local);
     comparison_.swap(comparison);
@@ -558,13 +584,16 @@ void TerrainScene::draw(const View& view, TerrainDisplay display) const {
             DrawMesh(steps_.front().mesh, material_, MatrixIdentity());
         }
         if (auto plan = field().development()) {
-            const int layer = 40;
+            const int layer = field().architecture() ? 42 : 40;
             SetShaderValue(material_.shader, road_mode_, &layer, SHADER_UNIFORM_INT);
-            for (auto& part : sites_)
-                DrawMesh(part.mesh, material_, MatrixIdentity());
-            if (display.proxies)
-                for (auto& part : proxies_)
-                    DrawMesh(part.mesh, material_, MatrixIdentity());
+            for (auto& part : sites_) DrawMesh(part.mesh, material_, MatrixIdentity());
+            if (preview())
+                for (auto& part : proxies_) DrawMesh(part.mesh, material_, MatrixIdentity());
+            if (field().architecture()) {
+                const int architecture = 41;
+                SetShaderValue(material_.shader, road_mode_, &architecture, SHADER_UNIFORM_INT);
+                for (auto& part : buildings_) DrawMesh(part.mesh, material_, MatrixIdentity());
+            }
             draw_sites(*plan, field(), display.parcel);
         }
         if (local_) draw_local(*local_, field(), display.road);
