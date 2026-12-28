@@ -1,10 +1,10 @@
 # Coastal terrain
 
-The original field remains independently explorable with `--terrain`. [Buildings](BUILDINGS.md), [parcels](PARCELS.md), [streets](STREETS.md) and [primary roads](ROADS.md) retain it for F10 and derive a second field for walking and rendering. All five share the coordinates and triangle split below. The storage figures here describe the original terrain alone.
+The original field remains independently explorable with `--terrain`. [The coast](COAST.md), [buildings](BUILDINGS.md), [parcels](PARCELS.md), [streets](STREETS.md) and [primary roads](ROADS.md) retain it for F10 and derive a second field for walking and rendering. All six share the coordinates and triangle split below. The storage figures here describe the original terrain alone.
 
 ## Working scale
 
-The scene represents one 400 × 400 m district. In district coordinates X increases east, Z south and Y up. The horizontal origin is at the centre. These are local directions. For sunlight, climate and geographical maps use a half-turn about Y, with geographical east = −X and north = +Z. This puts the channel south of the hills without changing the generated heights, yaw or seed. The northern plain is a reserved development area. The west ridge rises toward a residential overlook. An eastern spur peaks farther north, with a valley between the two hills.
+The detailed field represents one 400 × 400 m district. In district coordinates X increases east, Z south and Y up. The horizontal origin is at the centre. These are local directions. For sunlight, climate and geographical maps use a half-turn about Y, with geographical east = −X and north = +Z. This puts the channel south of the hills without changing the generated heights, yaw or seed. The northern plain is a reserved development area. The west ridge rises toward a residential overlook. An eastern spur peaks farther north, with a valley between the two hills.
 
 `terrain::Grid` defines cell counts and spacing in metres. The default 400 × 400 cells at 1 m spacing require 401 × 401 heights including both boundaries. `Field` stores contiguous floats in row-major order, with X varying fastest. Sample (i,j) lies at (i × spacing − half_x, j × spacing − half_z). The constructor checks size and finite heights and caches both extrema. These values and the mesh builder work without a window.
 
@@ -39,7 +39,7 @@ Let u and v be cell fractions along X and Z. Corner heights A, B, C and D corres
 
 Height is continuous, while derivatives can jump across triangle edges. `Sample::dx` and `dz` are dimensionless rise per horizontal metre. The geometric normal is normalized (−dx, 1, −dz). Grade is the gradient length. Multiply by 100 for percent or take atan and convert radians to degrees. `directional({x,z})` normalizes the supplied direction and returns its signed dot product with the gradient, with zero for a zero direction. The gradient points uphill. (−dz, dx) is tangent to a contour. Treat a near-zero gradient as having no preferred heading before normalizing either vector.
 
-The observer queries `ground` after each horizontal displacement. This returns triangle height except at [stairs and their margins](STREETS.md#steps-and-contact), where a continuous walking profile covers the foundation. In the default scene an indexed [platform or gate](PARCELS.md) takes precedence. The renderer clips the same footprint out of the street-integrated triangles. The underlying triangle remains available through `sample`, including for the grade display. The walking eye is 1.65 m above grade. Flight stays 0.30–120 m above the local surface. The original terrain has no overhead geometry. In the built district the observer also checks nearby architectural solids. The [graybox solver](ARCHITECTURE.md) relies on its own monotone Z profile and remains separate.
+The observer queries `ground` after each horizontal displacement. This returns triangle height except at [stairs and their margins](STREETS.md#steps-and-contact), where a continuous walking profile covers the foundation. In the default scene an indexed [platform or gate](PARCELS.md) takes precedence. The renderer clips the same footprint out of the street-integrated triangles. The underlying triangle remains available through `sample`, including for the grade display. The walking eye is 1.65 m above grade. Standalone terrain flight stays 0.30–120 m above the local surface. The [coastal scene](COAST.md) adds quay contact beyond the lower boundary and allows flight to Y = 380 m. The original terrain has no overhead geometry. In the built district the observer also checks nearby architectural solids. The [graybox solver](ARCHITECTURE.md) relies on its own monotone Z profile and remains separate.
 
 ## Rendering and cost
 
@@ -59,7 +59,7 @@ F3 measures elapsed host milliseconds for field generation, section construction
 
 ## Limits and future consumers
 
-The finite patch ends visibly in the sky when viewed from above. Its single-valued surface cannot represent tunnels or overhangs. The untextured plain gives few distance cues, and the 120 m flight ceiling limits top-down coverage. Use contours and the grade legend for inspection. Curves must be single-valued in Z. There is no streaming or erosion.
+In `--terrain` the finite patch ends visibly in the sky when viewed from above. Its single-valued surface cannot represent tunnels or overhangs. The untextured plain gives few distance cues, and the 120 m flight ceiling limits top-down coverage. Use contours and the grade legend for inspection. Curves must be single-valued in Z. There is no streaming or erosion.
 
 The primary route planner checks intermediate heights and both sides of each corridor. It reserves the terrace and preserves the level plain during construction. F2 slope shows smoothed terrain grade, F3 ground grade uses the local triangle and F9 road grade displays the longitudinal design profile. The validation tool separately measures the directional grade on each crossed surface triangle. Future edits should update the authoritative field first, then refresh both sides of any affected mesh seam.
 

@@ -1,6 +1,6 @@
 # Buildings on the hillside
 
-Start with `--buildings --seed 42` or no arguments. N clears the buildings to reveal the terraces. M shows the full candidate volumes and returns to the previous layer. Only the architectural layer has building collision. F3 reports the nearest frontage, dimensions, door coordinates, storeys and roof, or the reason for an open site. L includes rejected land proposals. See the [controls](../README.md#controls) for the other comparisons.
+Use `--buildings --seed 42` to explore the district alone. The default [coastal scene](COAST.md) uses the same buildings. N clears the buildings to reveal the terraces. M shows the full candidate volumes and returns to the previous layer. Only the architectural layer has building collision. F3 reports the nearest frontage, dimensions, door coordinates, storeys and roof, or the reason for an open site. L includes rejected land proposals. See the [controls](../README.md#controls) for the other comparisons.
 
 ## From plot to silhouette
 
