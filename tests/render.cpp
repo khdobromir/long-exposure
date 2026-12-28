@@ -164,9 +164,12 @@ bool check_buildings() {
     auto b = lots[i];
     auto s = sites[i];
     const auto p = s.at((b.upper.left + b.upper.right) / 2, (b.upper.front + b.upper.back) / 2);
-    const auto sample = [&]() {
+    const auto gate = s.at(s.gate.x, b.base.front - 2);
+    const View front{{gate.x, s.level + tuning::eye, gate.y}, std::atan2(s.inward.x, -s.inward.y) * RAD2DEG};
+    const View roof{{p.x, s.level + 25, p.y}, 0, -89.99f, 46};
+    const auto sample = [&](bool door = false) {
         BeginDrawing();
-        scene.draw({{p.x, s.level + 25, p.y}, 0, -89.99f, 46}, {});
+        scene.draw(door ? front : roof, {});
         auto frame = LoadImageFromScreen();
         EndDrawing();
         if (!IsImageValid(frame)) return Color{};
@@ -176,8 +179,17 @@ bool check_buildings() {
     };
     const auto built = sample();
     const auto count = scene.triangles();
+    const auto door = sample(true);
+    scene.toggle_detail();
+    if (scene.detailed() || &scene.field().architecture()->lots != &lots || scene.triangles() >= count ||
+        !door.a || ColorIsEqual(door, sample(true)))
+        return false;
+    scene.toggle_detail();
+    if (!scene.detailed() || scene.triangles() != count || !ColorIsEqual(door, sample(true))) return false;
     scene.toggle_preview();
-    if (!built.a || scene.field().architecture() || !scene.preview() || ColorIsEqual(built, sample()))
+    scene.toggle_detail();
+    if (!scene.detailed() || !built.a || scene.field().architecture() || !scene.preview() ||
+        ColorIsEqual(built, sample()))
         return false;
     scene.toggle_preview();
     scene.toggle_buildings();

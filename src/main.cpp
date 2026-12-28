@@ -209,7 +209,7 @@ void draw_stats(const Pacing& pacing, const FrameHistory& frames, const Observer
     const auto floor = scene->field().ground(view.position.x, view.position.z);
     const auto timing = scene->timings();
     DrawText(TextFormat("%s   Seed %u   %s%s%s",
-                        scene->field().architecture()  ? "Buildings"
+                        scene->field().architecture()  ? (scene->detailed() ? "Buildings" : "Massing")
                         : scene->field().development() ? "Parcels"
                         : streets                      ? (scene->district() ? "Streets" : "Roads")
                                                        : "Terrain",
@@ -400,6 +400,7 @@ int main(int argc, char** argv) {
             }
             if (terrain_scene->streets()) {
                 if (terrain_scene->field().development()) {
+                    if (IsKeyPressed(KEY_H)) terrain_scene->toggle_detail();
                     if (IsKeyPressed(KEY_L)) {
                         display.road = RoadMode::final;
                         display.parcel = static_cast<ParcelMode>((static_cast<int>(display.parcel) + 1) %

@@ -59,7 +59,8 @@ endfunction()
 
 add_library(geography STATIC src/terrain.cpp src/coast.cpp src/region.cpp src/terrain_mesh.cpp
     src/routing.cpp src/road_geometry.cpp src/roads.cpp src/road_surface.cpp src/streets.cpp src/stairs.cpp
-    src/land.cpp src/parcels.cpp src/terraces.cpp src/parcel_mesh.cpp src/buildings.cpp src/building_mesh.cpp)
+    src/land.cpp src/parcels.cpp src/terraces.cpp src/parcel_mesh.cpp src/buildings.cpp src/building_mesh.cpp
+    src/facades.cpp)
 le_defaults(geography)
 target_link_libraries(geography PUBLIC raylib)
 set(scene_sources src/scene.cpp src/exploration.cpp src/district.cpp)
@@ -67,7 +68,7 @@ le_executable(long-exposure src/main.cpp ${scene_sources})
 target_link_libraries(long-exposure PRIVATE geography)
 
 # Ninja reruns configuration when a shader changes, even without relinking.
-foreach(shader IN ITEMS reference.vert reference.frag district.frag terrain.vert terrain.frag water.frag sky.vert sky.frag)
+foreach(shader IN ITEMS reference.vert reference.frag district.frag architecture.frag terrain.vert terrain.frag water.frag sky.vert sky.frag)
     configure_file(assets/shaders/${shader} assets/shaders/${shader} COPYONLY)
 endforeach()
 

@@ -229,14 +229,6 @@ void main() {
         finalColor = vec4(quay(n),1.0);
         return;
     }
-    if (roadMode == 41) {
-        float sun = max(dot(n, normalize(vec3(-0.88, 0.82, -0.37))), 0.0);
-        float shade = bands.w < -0.5 ? 1.0 : 0.74 + 0.26 * smoothstep(0.0, 0.48, bands.w);
-        vec3 ambient = vec3(0.48, 0.55, 0.66) + n.y * 0.14 + n.z * 0.054;
-        vec3 lit = bands.rgb * (ambient + sun * vec3(0.73, 0.62, 0.48)) * shade;
-        finalColor = vec4(air(lit), 1.0);
-        return;
-    }
     if (roadMode == 40 || roadMode == 42) {
         vec3 color = development(n);
         if (roadMode == 42 && parcelMode == 0 && mode == 0 && n.y > 0.9)

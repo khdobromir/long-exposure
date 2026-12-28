@@ -11,8 +11,13 @@ using roads::Id;
 inline Rect extent(const Building& b) {
     auto q = b.cover();
     const float front = b.canopy.width() > 0 ? b.canopy.front : b.base.front;
-    return {std::min(q.left, b.base.left), std::min(q.front, front), std::max(q.right, b.base.right),
-            std::max(q.back, b.base.back)};
+    if (b.balcony.width() > 0) q.front = std::min(q.front, b.balcony.front);
+    q.left = std::min(q.left, b.upper.left - .11f);
+    q.right = std::max(q.right, b.upper.right + .11f);
+    q.back = std::max(q.back, b.upper.back + .11f);
+    q.front = std::min(q.front, b.upper.front - .11f);
+    return {std::min(q.left, b.base.left - .11f), std::min({q.front, front, b.base.front - .11f}),
+            std::max(q.right, b.base.right + .11f), std::max(q.back, b.base.back)};
 }
 
 inline bool accessible(const terrain::Field& field, const parcels::Site& s, const Building& b) {
@@ -71,6 +76,14 @@ struct BuildingAudit {
         }
         if (b.floors < 1 || b.floors > 6 || (b.family == buildings::Family::apartment && b.floors < 3))
             ++invalid;
+        if (b.balcony.width() > 0) {
+            const auto q = b.balcony;
+            if (b.floors < 2 || b.business() || b.skirt() || q.width() < 2 || q.front < s.gate.run + .37f ||
+                q.left < b.upper.left || q.right > b.upper.right || q.back != b.upper.front ||
+                q.depth() < .67f || q.depth() > 1.14f ||
+                (b.canopy.width() > 0 && b.first - .14f < b.lintel() + .30f))
+                ++invalid;
+        }
         const auto bound = extent(b).corners(s);
         if (!parcels::valid(bound) || plan.map.region(bound) != s.region) ++circulation;
         for (auto p : bound)
@@ -88,7 +101,7 @@ struct BuildingAudit {
 
     // Inspect the actual triangles, including end walls, reverse soffits and the parapet well.
     std::vector<Triangle> triangles(const parcels::Site& s, const Building& b) {
-        std::vector<parcels::Batch> batches;
+        std::vector<buildings::Batch> batches;
         buildings::append(batches, s, b);
         std::vector<Triangle> result;
         if (b.view_gap) {
@@ -96,6 +109,7 @@ struct BuildingAudit {
             return result;
         }
         const auto bound = extent(b);
+        int entrances = 0, balcony_doors = 0;
         float bottom = 1e6f, top = -1e6f;
         double projected = 0;
         for (auto& batch : batches) {
@@ -109,10 +123,39 @@ struct BuildingAudit {
                      d = read(m.positions, m.indices.at(i + 2));
                 const auto cross = Vector3CrossProduct(c - a, d - a);
                 const auto normal = read(m.normals, n);
-                const bool roof = batch.material.at(n * 4 + 3) == -2;
+                using buildings::Finish;
+                const auto kind = static_cast<Finish>(batch.colors.at(n).a);
+                const bool roof = kind == Finish::roof || kind == Finish::tile || kind == Finish::seam;
+                if (kind == Finish::entrance) {
+                    const auto p = s.local({a.x, a.z});
+                    const auto t = s.local({d.x, d.z});
+                    if (!(std::min(p.x, t.x) < s.gate.x && std::max(p.x, t.x) > s.gate.x &&
+                          std::abs(p.y - b.base.front + .108f) < .0001f && std::abs(a.y - s.level) < .0001f))
+                        ++invalid;
+                    ++entrances;
+                }
+                if ((kind >= Finish::glass && kind <= Finish::lattice) || kind == Finish::display ||
+                    kind == Finish::blinds || kind == Finish::privacy || kind == Finish::balcony_door) {
+                    const float sill = std::min({a.y, c.y, d.y}) - s.level;
+                    const float head = std::max({a.y, c.y, d.y}) - s.level;
+                    const float ceiling =
+                        sill < b.first ? b.first
+                                       : b.first + b.floor * (1 + std::floor((sill - b.first) / b.floor));
+                    if (!(sill > 0 && head > sill && head < ceiling && head < b.deck())) ++invalid;
+                    if (kind == Finish::balcony_door) {
+                        ++balcony_doors;
+                        if (sill < b.first) ++invalid;
+                        if (b.balcony.width() > 0) {
+                            for (auto v : {a, c, d}) {
+                                const auto x = s.local({v.x, v.z}).x;
+                                if (x <= b.balcony.left || x >= b.balcony.right) ++invalid;
+                            }
+                        }
+                    }
+                }
                 // Measure tilt independently of triangle area, especially at broad gables.
                 if (!(Vector3DotProduct(Vector3Normalize(cross), normal) > .999f) || (roof && cross.y <= 0) ||
-                    (!roof && Vector3Normalize(cross).y > .0001f))
+                    (kind == Finish::wall && std::abs(normal.y) > .0001f))
                     ++invalid;
                 if (roof) projected += cross.y * .5;
                 for (auto p : {a, c, d}) {
@@ -126,6 +169,10 @@ struct BuildingAudit {
                 result.push_back({a, c, d, roof});
             }
         }
+        if (entrances != 2) ++invalid;
+        if (b.family == buildings::Family::apartment ? balcony_doors < 4 * (b.floors - 1)
+                                                     : balcony_doors != (b.balcony.width() > 0 ? 2 : 0))
+            ++invalid;
         const auto area = [](Rect r) { return r.width() * r.depth(); };
         double expected = area(b.cover()) + area(b.canopy) + std::max(0.f, area(b.base) - area(b.upper));
         if (b.skirt()) expected += area(b.cover()) - area(b.base);

@@ -2,6 +2,7 @@
 
 in vec3 vertexPosition;
 in vec4 vertexColor;
+out vec4 finishColor;
 out vec3 localInset;
 out float pathOffset;
 out float deck;
@@ -17,6 +18,7 @@ out vec3 position;
 out vec3 normal;
 
 void main() {
+    finishColor = vertexColor;
     localInset = (255.0 * vertexColor.rgb - 128.0) / 63.0;
     pathOffset = (255.0 * vertexColor.a - 128.0) / 40.0;
     // Stair deck quads are ordered across the nosing, then across the back.

@@ -125,6 +125,14 @@ TerrainScene::TerrainScene(Scene scene) : material_(LoadMaterialDefault()), scen
     range_ = GetShaderLocation(material_.shader, "elevations");
     coastal_ = GetShaderLocation(material_.shader, "coastal");
     crossings_ = GetShaderLocation(material_.shader, "crossings");
+    if (built_scene()) {
+        architecture_ = LoadMaterialDefault();
+        architecture_.shader = load_shader("architecture.frag", "terrain.vert");
+        const auto shader = architecture_.shader;
+        if (!IsShaderValid(shader) || shader.id == rlGetShaderIdDefault()) return;
+        building_eye_ = GetShaderLocation(shader, "eye");
+        building_coast_ = GetShaderLocation(shader, "coastal");
+    }
     if (scene_ != Scene::coast) return;
     sea_ = LoadMaterialDefault();
     sea_.shader = load_shader("water.frag", "terrain.vert");
@@ -140,6 +148,7 @@ TerrainScene::TerrainScene(Scene scene) : material_(LoadMaterialDefault()), scen
 }
 
 TerrainScene::~TerrainScene() {
+    if (architecture_.maps) UnloadMaterial(architecture_);
     if (sea_.maps) UnloadMaterial(sea_);
     if (sky_.id) UnloadShader(sky_);
     UnloadMaterial(material_);
@@ -150,7 +159,8 @@ TerrainScene::Part::~Part() {
     UnloadMesh(mesh);
 }
 
-bool TerrainScene::Part::upload(terrain::Section& data, roads::RoadMesh* road, float* attributes) {
+bool TerrainScene::Part::upload(terrain::Section& data, roads::RoadMesh* road, float* attributes,
+                                buildings::Batch* architecture) {
     // raylib selects indexed drawing by testing mesh.indices even with a VAO.
     indices = std::move(data.indices);
     mesh.vertexCount = static_cast<int>(data.positions.size() / 3);
@@ -159,6 +169,10 @@ bool TerrainScene::Part::upload(terrain::Section& data, roads::RoadMesh* road, f
     mesh.normals = data.normals.data();
     mesh.indices = indices.data();
     mesh.tangents = attributes;
+    if (architecture) {
+        mesh.colors = reinterpret_cast<unsigned char*>(architecture->colors.data());
+        mesh.texcoords = architecture->uv.data();
+    }
     if (road) {
         mesh.colors = road->minor.data();
         mesh.tangents = road->bands.data();
@@ -175,6 +189,8 @@ bool TerrainScene::Part::upload(terrain::Section& data, roads::RoadMesh* road, f
     return mesh.vaoId && mesh.vboId && mesh.vboId[RL_DEFAULT_SHADER_ATTRIB_LOCATION_POSITION] &&
            mesh.vboId[RL_DEFAULT_SHADER_ATTRIB_LOCATION_NORMAL] &&
            mesh.vboId[RL_DEFAULT_SHADER_ATTRIB_LOCATION_INDICES] &&
+           (!architecture || (mesh.vboId[RL_DEFAULT_SHADER_ATTRIB_LOCATION_COLOR] &&
+                              mesh.vboId[RL_DEFAULT_SHADER_ATTRIB_LOCATION_TEXCOORD])) &&
            (!attributes || mesh.vboId[RL_DEFAULT_SHADER_ATTRIB_LOCATION_TANGENT]) &&
            (!road || (mesh.vboId[RL_DEFAULT_SHADER_ATTRIB_LOCATION_COLOR] &&
                       mesh.vboId[RL_DEFAULT_SHADER_ATTRIB_LOCATION_TANGENT] &&
@@ -255,6 +271,7 @@ Observer TerrainScene::spawn() const {
 bool TerrainScene::rebuild(terrain::Seed seed) try {
     if (eye_ < 0 || mode_ < 0 || contours_ < 0 || range_ < 0 || road_mode_ < 0 || parcel_mode_ < 0)
         return false;
+    if (built_scene() && (building_eye_ < 0 || building_coast_ < 0)) return false;
     if (scene_ == Scene::coast && (coastal_ < 0 || crossings_ < 0 || sea_eye_ < 0 || time_ < 0 ||
                                    sky_forward_ < 0 || sky_right_ < 0 || sky_up_ < 0))
         return false;
@@ -292,7 +309,7 @@ bool TerrainScene::rebuild(terrain::Seed seed) try {
     std::vector<roads::RoadMesh> road_data;
     terrain::Section stair_data;
     parcels::Meshes development;
-    std::vector<parcels::Batch> architecture;
+    std::vector<buildings::Batch> architecture, volumes;
     if (surface) {
         const double built = GetTime();
         road_data = roads::extract_roads(*surface, data);
@@ -307,8 +324,11 @@ bool TerrainScene::rebuild(terrain::Seed seed) try {
                 field.build(*local, seed);
                 buildings::shade_pads(development.mask, *field.development(), *field.architecture());
                 const auto& lots = field.architecture()->lots;
-                for (roads::Id i = 0; i < lots.size(); i++)
-                    buildings::append(architecture, field.development()->sites[i], lots[i]);
+                for (roads::Id i = 0; i < lots.size(); i++) {
+                    const auto& site = field.development()->sites[i];
+                    buildings::append(architecture, site, lots[i]);
+                    buildings::append(volumes, site, lots[i], false);
+                }
             }
         }
         original = std::move(next);
@@ -328,7 +348,7 @@ bool TerrainScene::rebuild(terrain::Seed seed) try {
         water(region.land.empty() ? 0 : 1);
     std::vector<Part> parts(data.size()), streets(road_data.size()),
         steps(stair_data.indices.empty() ? 0 : 1), comparison, sites(development.terraces.size()),
-        proxies(development.proxies.size()), buildings(architecture.size());
+        proxies(development.proxies.size()), buildings(architecture.size()), massing(volumes.size());
     int triangles = 0, road_triangles = 0;
     const double upload = GetTime();
     for (std::size_t i = 0; i < parts.size(); ++i) {
@@ -343,7 +363,7 @@ bool TerrainScene::rebuild(terrain::Seed seed) try {
         if (!steps.front().upload(stair_data)) return false;
         road_triangles += steps.front().mesh.triangleCount;
     }
-    int proxy_triangles = 0, building_triangles = 0;
+    int proxy_triangles = 0, building_triangles = 0, massing_triangles = 0;
     const auto upload_batches = [](auto& batches, auto& targets, int& count) {
         for (std::size_t i = 0; i < targets.size(); ++i) {
             if (!targets[i].upload(batches[i].surface, nullptr, batches[i].material.data())) return false;
@@ -351,9 +371,17 @@ bool TerrainScene::rebuild(terrain::Seed seed) try {
         }
         return true;
     };
+    const auto upload_buildings = [](auto& batches, auto& targets, int& count) {
+        for (std::size_t i = 0; i < targets.size(); ++i) {
+            if (!targets[i].upload(batches[i].surface, nullptr, nullptr, &batches[i])) return false;
+            count += targets[i].mesh.triangleCount;
+        }
+        return true;
+    };
     if (!upload_batches(development.terraces, sites, triangles) ||
         !upload_batches(development.proxies, proxies, proxy_triangles) ||
-        !upload_batches(architecture, buildings, building_triangles))
+        !upload_buildings(architecture, buildings, building_triangles) ||
+        !upload_buildings(volumes, massing, massing_triangles))
         return false;
     int regional = 0;
     if (!landscape.empty()) {
@@ -391,6 +419,8 @@ bool TerrainScene::rebuild(terrain::Seed seed) try {
     sites_.swap(sites);
     proxies_.swap(proxies);
     buildings_.swap(buildings);
+    massing_.swap(massing);
+    massing_triangles_ = massing_triangles;
     building_triangles_ = building_triangles;
     proxy_triangles_ = proxy_triangles;
     local_ = std::move(local);
@@ -663,9 +693,10 @@ void TerrainScene::draw(const View& view, TerrainDisplay display) const {
             if (preview())
                 for (auto& part : proxies_) DrawMesh(part.mesh, material_, MatrixIdentity());
             if (field().architecture()) {
-                const int architecture = 41;
-                SetShaderValue(material_.shader, road_mode_, &architecture, SHADER_UNIFORM_INT);
-                for (auto& part : buildings_) DrawMesh(part.mesh, material_, MatrixIdentity());
+                SetShaderValue(architecture_.shader, building_eye_, &view.position, SHADER_UNIFORM_VEC3);
+                SetShaderValue(architecture_.shader, building_coast_, &coast, SHADER_UNIFORM_INT);
+                for (auto& part : detailed_ ? buildings_ : massing_)
+                    DrawMesh(part.mesh, architecture_, MatrixIdentity());
             }
             draw_sites(*plan, field(), display.parcel);
         }

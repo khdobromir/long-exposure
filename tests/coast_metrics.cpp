@@ -98,9 +98,11 @@ bool report(terrain::Seed seed) {
     const auto& layout = *field.architecture();
     const auto& plan = *field.development();
     buildings::shade_pads(meshes.mask, plan, layout);
-    std::vector<parcels::Batch> architecture;
-    for (Id i = 0; i < plan.sites.size(); i++)
+    std::vector<buildings::Batch> architecture, massing;
+    for (Id i = 0; i < plan.sites.size(); i++) {
         buildings::append(architecture, plan.sites[i], layout.lots.at(i));
+        buildings::append(massing, plan.sites[i], layout.lots.at(i), false);
+    }
     const auto before = Clock::now();
     const auto region = coast::generate(field, seed);
     const double regional = elapsed(before), total = elapsed(start);

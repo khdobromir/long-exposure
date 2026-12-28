@@ -14,10 +14,8 @@ constexpr Color ivory{242, 232, 207, 255}, chalk{231, 232, 225, 255}, stone{189,
 Building design(const Site& s, roads::Class street, terrain::Seed seed, const Building* neighbor) {
     Building b{};
     b.site = s.id;
-    const auto pick = [&](unsigned channel) {
-        return streets::variation(seed + channel, {static_cast<float>(s.id >> 32),
-                                                   static_cast<float>(static_cast<unsigned>(s.id))});
-    };
+    b.seed = seed;
+    const auto pick = [&](unsigned channel) { return b.variation(channel); };
     const bool corner = s.secondary != roads::missing;
     const bool avenue = street == roads::Class::tram || street == roads::Class::collector;
     const auto a = s.local(s.footprint[0]), c = s.local(s.footprint[2]);
@@ -144,21 +142,57 @@ Building design(const Site& s, roads::Class street, terrain::Seed seed, const Bu
     return b;
 }
 
+// Look across the gap at three points on each wall. A lower neighbour
+// can shelter the base while leaving an upper opening towards the channel.
+void surroundings(Building& b, const Site& s, const parcels::Plan& plan, const Layout& layout) {
+    if (b.view_gap) return;
+    const auto corners = b.base.corners(s);
+    for (Id i = 1; i < 4; ++i) {
+        const auto a = corners[i], edge = corners[(i + 1) % 4] - a;
+        const auto outward = Vector2Normalize(Vector2{edge.y, -edge.x});
+        for (float t : {.22f, .5f, .78f}) {
+            const auto p = a + edge * t + outward * 2.8f;
+            for (auto j : plan.near(p)) {
+                const auto& other = layout.lots[j];
+                if (other.site == b.site || other.view_gap) continue;
+                const auto& site = plan.sites[j];
+                const auto local = site.local(p);
+                const auto q = other.base.expand(.4f);
+                if (local.x > q.left && local.x < q.right && local.y > q.front && local.y < q.back &&
+                    site.level + other.deck() > s.level + 1)
+                    b.sheltered[i] = true;
+            }
+        }
+    }
+
+    if (b.floors < 2 || b.business() || b.skirt()) return;
+    const float setback = b.upper.front - b.base.front;
+    const float depth = std::min(1.13f, b.upper.front - std::max(s.gate.run + .38f, .48f));
+    if (depth < .68f || (b.canopy.width() > 0 && b.first - .14f < b.lintel() + .32f)) return;
+    const float chance = setback > .7f ? .86f : b.family == Family::hillside ? .57f : .38f;
+    if (b.variation(32) > chance) return;
+    const float width = std::min(b.upper.width() - .22f, 2.65f + 1.62f * b.variation(33));
+    const float left = b.variation(34) > .5f ? b.upper.left + .11f : b.upper.right - .11f - width;
+    b.balcony = {left, b.upper.front - depth, left + width, b.upper.front};
+}
+
 // Clip the direction to the oriented solid, including its vertical range.
 bool blocks(const Building& b, Vector2 start, Vector2 end, float y, float target) {
     bool hit = false;
-    b.solids([&](Rect q, float low, float high) {
-        float first = 0, last = 1;
-        const auto clip = [&](float a, float d, float l, float r) {
-            if (std::abs(d) < 1e-6f) return a >= l && a <= r;
-            const float p = (l - a) / d, t = (r - a) / d;
-            first = std::max(first, std::min(p, t));
-            last = std::min(last, std::max(p, t));
-            return first <= last;
-        };
-        hit |= clip(start.x, end.x - start.x, q.left, q.right) &&
-               clip(start.y, end.y - start.y, q.front, q.back) && clip(y, target - y, low, high);
-    });
+    b.solids(
+        [&](Rect q, float low, float high) {
+            float first = 0, last = 1;
+            const auto clip = [&](float a, float d, float l, float r) {
+                if (std::abs(d) < 1e-6f) return a >= l && a <= r;
+                const float p = (l - a) / d, t = (r - a) / d;
+                first = std::max(first, std::min(p, t));
+                last = std::min(last, std::max(p, t));
+                return first <= last;
+            };
+            hit |= clip(start.x, end.x - start.x, q.left, q.right) &&
+                   clip(start.y, end.y - start.y, q.front, q.back) && clip(y, target - y, low, high);
+        },
+        false);
     return hit;
 }
 
@@ -291,6 +325,8 @@ Layout compose(const terrain::Field& field, const streets::District& district, t
     if (junction != nodes.end() && junction->incident.size() >= 3) frame(result, field, junction->site.xz, 4);
     frame(result, field, rim, 10);
     result.rim_openings = frame(result, field, rim, 0);
+    for (Id i = 0; i < sites.size(); ++i)
+        surroundings(result.lots[i], sites[i], *field.development(), result);
     return result;
 }
 } // namespace buildings

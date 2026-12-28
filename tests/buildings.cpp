@@ -59,13 +59,14 @@ int main() {
     const auto& layout = *field.architecture();
     const auto repeat = buildings::compose(field, district, 42);
     const auto& sites = field.development()->sites;
-    check(layout.lots.size() == sites.size() && layout.lots.size() == repeat.lots.size() && layout.gaps < 10,
+    check(layout.lots.size() == sites.size() && layout.lots.size() == repeat.lots.size() &&
+              sites.size() == 272 && layout.gaps == 5,
           "building count");
     survey::BuildingAudit audit;
     bool moved = false, lifted = false;
     std::array<int, 4> roofs{};
     std::array<int, 6> families{};
-    std::vector<parcels::Batch> original, again;
+    std::vector<buildings::Batch> original, again;
     for (roads::Id i = 0; i < sites.size(); ++i) {
         const auto& b = layout.lots[i];
         const auto& s = sites[i];
@@ -104,7 +105,8 @@ int main() {
         const auto& m = original[i].surface;
         const auto& n = again[i].surface;
         check(m.positions.size() / 3 <= 65536 && m.positions == n.positions && m.indices == n.indices &&
-                  m.normals == n.normals && original[i].material == again[i].material,
+                  m.normals == n.normals && original[i].uv == again[i].uv &&
+                  std::ranges::equal(original[i].colors, again[i].colors, ColorIsEqual),
               "stable indexed geometry");
     }
     check(std::ranges::min(roofs) > 0 && std::ranges::min(families) > 0, "varied buildings");

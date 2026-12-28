@@ -122,8 +122,11 @@ bool report(terrain::Seed seed) {
     const auto& layout = *field.architecture();
     const auto& plan = *field.development();
     buildings::shade_pads(meshes.mask, plan, layout);
-    std::vector<parcels::Batch> batches;
-    for (Id i = 0; i < plan.sites.size(); i++) buildings::append(batches, plan.sites[i], layout.lots.at(i));
+    std::vector<buildings::Batch> batches, massing;
+    for (Id i = 0; i < plan.sites.size(); i++) {
+        buildings::append(batches, plan.sites[i], layout.lots.at(i));
+        buildings::append(massing, plan.sites[i], layout.lots.at(i), false);
+    }
     const double architecture = elapsed(before), total = elapsed(start);
     BuildingAudit audit;
     audit.circulation = surface.invalid_grades + network.unresolved() + (d.graph.components() != 1);
@@ -162,8 +165,8 @@ bool report(terrain::Seed seed) {
         const auto size = mesh.positions.size() / 3;
         vertices += size;
         triangles += mesh.indices.size() / 3;
-        if (size > 65536 || batch.material.size() != 4 * size ||
-            !std::ranges::all_of(batch.material, [](float x) { return std::isfinite(x); }) ||
+        if (size > 65536 || batch.colors.size() != size || batch.uv.size() != 2 * size ||
+            !std::ranges::all_of(batch.uv, [](float x) { return std::isfinite(x); }) ||
             std::ranges::any_of(mesh.indices, [&](Id v) { return v >= size; }))
             ++audit.invalid;
     }
@@ -182,9 +185,9 @@ bool report(terrain::Seed seed) {
               << audit.invalid << ',' << audit.unsupported << ',' << audit.overlaps << ','
               << audit.inaccessible << ',' << audit.circulation << ',' << vertices << ',' << triangles << ','
               << batches.size() << ','
-              << vertices * 10 * sizeof(float) + triangles * 3 * sizeof(unsigned short) << ','
-              << sizeof(layout) + layout.lots.capacity() * sizeof(Building) << ',' << architecture << ','
-              << total;
+              << vertices * (8 * sizeof(float) + sizeof(Color)) + triangles * 3 * sizeof(unsigned short)
+              << ',' << sizeof(layout) + layout.lots.capacity() * sizeof(Building) << ',' << architecture
+              << ',' << total;
     const auto& lookout = terrain::coast.terraces.front();
     const auto& stair = *std::ranges::max_element(d.stairs, {}, &streets::Stairway::run);
     for (auto origin :

@@ -1,57 +1,63 @@
-#include "buildings.hpp"
+#include "building_mesh.hpp"
 
 namespace buildings {
+void Builder::quad(Vector3 a, Vector3 c, Vector3 d, Vector3 e, Color color, Finish finish, float repeats,
+                   float top) const {
+    if (batches.empty() || batches.back().colors.size() > 65532) batches.emplace_back();
+    auto& batch = batches.back();
+    auto& mesh = batch.surface;
+    const auto n = Vector3Normalize(Vector3CrossProduct(c - a, d - a));
+    const auto start = static_cast<unsigned short>(batch.colors.size());
+    color.a = static_cast<unsigned char>(finish);
+    // Keep graphics circular even on narrow, perpendicular sign housings.
+    const bool sign = finish == Finish::sign || finish == Finish::diamond || finish == Finish::sunrise ||
+                      finish == Finish::banner;
+    const float aspect = sign ? Vector3Distance(a, e) / Vector3Distance(a, c) : 1.f;
+    const auto vertex = [&](Vector3 p, float u, float v) {
+        mesh.positions.insert(mesh.positions.end(), {p.x, p.y, p.z});
+        mesh.normals.insert(mesh.normals.end(), {n.x, n.y, n.z});
+        batch.colors.push_back(color);
+        batch.uv.insert(batch.uv.end(),
+                        {sign ? (u - .5f) * aspect : u, top < 0 ? v : site.level + top - p.y});
+    };
+    vertex(a, 0, 0);
+    vertex(c, 0, 1);
+    vertex(d, repeats, 1);
+    const auto next = static_cast<unsigned short>(start + 2);
+    mesh.indices.insert(mesh.indices.end(), {start, static_cast<unsigned short>(start + 1), next});
+    if (d != e) {
+        vertex(e, repeats, 0);
+        mesh.indices.insert(mesh.indices.end(), {start, next, static_cast<unsigned short>(start + 3)});
+    }
+}
+
 namespace {
-using parcels::Batch;
 using parcels::Id;
 constexpr Color concrete{128, 126, 119, 255}, fascia{55, 53, 56, 255}, soffit{106, 88, 73, 255},
     flashing{178, 178, 168, 255}, door{63, 52, 48, 255}, shopfront{64, 85, 96, 255};
 constexpr float thickness = .16f;
 
-struct Mason {
-    std::vector<Batch>& batches;
-    const parcels::Site& site;
-    const Building& b;
-
-    Vector3 point(float x, float y, float z) const {
-        auto p = site.at(x, z);
-        return {p.x, site.level + y, p.y};
-    }
-
-    // Repeat the last corner for a triangle. The fourth attribute marks roof
-    // planes (-2), unshaded trim (-1), or distance below a wall's top edge.
-    void face(Vector3 a, Vector3 c, Vector3 d, Vector3 e, Color color, float shade = -1) {
-        if (batches.empty() || batches.back().surface.positions.size() / 3 > 65532) batches.emplace_back();
-        auto& batch = batches.back();
-        auto& mesh = batch.surface;
-        const auto n = Vector3Normalize(Vector3CrossProduct(c - a, d - a));
-        const auto start = static_cast<unsigned short>(mesh.positions.size() / 3);
-        const auto vertex = [&](Vector3 p) {
-            mesh.positions.insert(mesh.positions.end(), {p.x, p.y, p.z});
-            mesh.normals.insert(mesh.normals.end(), {n.x, n.y, n.z});
-            batch.material.insert(batch.material.end(), {color.r / 255.f, color.g / 255.f, color.b / 255.f,
-                                                         shade < 0 ? shade : site.level + shade - p.y});
-        };
-        vertex(a);
-        vertex(c);
-        vertex(d);
-        const auto next = static_cast<unsigned short>(start + 2);
-        mesh.indices.insert(mesh.indices.end(), {start, static_cast<unsigned short>(start + 1), next});
-        if (d != e) {
-            vertex(e);
-            mesh.indices.insert(mesh.indices.end(), {start, next, static_cast<unsigned short>(start + 3)});
-        }
+struct Mason : Builder {
+    void face(Vector3 a, Vector3 c, Vector3 d, Vector3 e, Color color, float shade = -1,
+              Finish trim = Finish::plain) const {
+        auto finish = shade == -2 ? Finish::roof : shade < 0 ? Finish::plain : Finish::wall;
+        if (detailed && finish == Finish::roof && (a.y != d.y || a.y != c.y))
+            finish = b.tiled() ? Finish::tile : Finish::seam;
+        if (detailed && shade == -1) finish = trim;
+        if (!detailed && shade >= 0) finish = Finish::massing;
+        quad(a, c, d, e, color, finish, 1, shade);
     }
 
     std::array<Vector3, 4> ring(Rect q, float y) const {
         return {point(q.left, y, q.front), point(q.right, y, q.front), point(q.right, y, q.back),
                 point(q.left, y, q.back)};
     }
-    void sides(Rect q, float low, float high, Color color, Id begin = 0, float shade = -1) {
+    void sides(Rect q, float low, float high, Color color, Id begin = 0, float shade = -1,
+               Finish trim = Finish::plain) {
         const auto a = ring(q, low), c = ring(q, high);
         for (Id i = begin; i < 4; i++) {
             const Id j = (i + 1) % 4;
-            face(a[i], c[i], c[j], a[j], color, shade);
+            face(a[i], c[i], c[j], a[j], color, shade, trim);
         }
     }
     void lid(Rect q, float y, Color color) {
@@ -66,7 +72,7 @@ struct Mason {
             const Id j = (i + 1) % 4;
             if (flush[i]) continue;
             if (down)
-                face(a[i], a[j], c[j], c[i], color);
+                face(a[i], a[j], c[j], c[i], color, -1, Finish::soffit);
             else
                 face(a[i], c[i], c[j], a[j], color, -2);
         }
@@ -91,22 +97,26 @@ struct Mason {
         }
         panel(left, right, 0, lintel, b.business() ? shopfront : door);
         panel(q.left, q.right, lintel, b.first, b.siding, b.first);
+    }
+
+    void transitions() {
+        const auto q = b.base;
         if (b.canopy.width() > 0) {
             auto [l, r, br, bl] = ring(b.canopy, b.lintel());
             const Vector3 slope{0, b.roof == Roof::flat ? 0.f : .16f, 0}, up{0, .13f, 0};
             br += slope;
             bl += slope;
-            face(l, r, br, bl, soffit);
+            face(l, r, br, bl, soffit, -1, Finish::soffit);
             face(l + up, bl + up, br + up, r + up, b.cap, -2);
-            face(l, l + up, r + up, r, fascia);
-            face(r, r + up, br + up, br, fascia);
-            face(bl, bl + up, l + up, l, fascia);
+            face(l, l + up, r + up, r, fascia, -1, Finish::metal);
+            face(r, r + up, br + up, br, fascia, -1, Finish::metal);
+            face(bl, bl + up, l + up, l, fascia, -1, Finish::metal);
         }
         if (b.floors == 1) return;
         if (b.skirt()) {
             const auto outside = b.cover();
             rim(outside, q, b.first - .34f, soffit, true);
-            sides(outside, b.first - .34f, b.first - .22f, fascia);
+            sides(outside, b.first - .34f, b.first - .22f, fascia, 0, -1, Finish::metal);
             const auto apron = ring(outside, b.first - .22f), wall = ring(q, b.first);
             for (Id i = 0; i < 4; i++) {
                 const auto j = (i + 1) % 4;
@@ -122,17 +132,19 @@ struct Mason {
                         high = b.first + static_cast<float>(i) * b.floor;
             if (b.business() && b.family != Family::shop) {
                 const bool apartment = b.family == Family::apartment;
-                const float slab = low + (apartment ? .68f : .30f);
+                const float slab = low + (apartment && !detailed ? .68f : b.slab());
                 sides(b.upper, low, slab, apartment ? b.plaster : b.siding);
                 auto inset = b.upper;
-                inset.front += apartment ? .86f : .28f;
+                inset.front += b.recess();
                 rim(b.upper, inset, slab, concrete);
-                sides(inset, slab, high, b.plaster, 1, high);
-                auto [a, c, d, e] = ring(inset, slab);
-                const Vector3 up{0, high - slab, 0};
-                face(a, a + up, c + up, c, apartment ? concrete : b.plaster, high);
+                if (!detailed) {
+                    sides(inset, slab, high, b.plaster, 1, high);
+                    auto [a, c, d, e] = ring(inset, slab);
+                    const Vector3 up{0, high - slab, 0};
+                    face(a, a + up, c + up, c, apartment ? concrete : b.plaster, high);
+                }
                 rim(b.upper, inset, high, soffit, true);
-            } else
+            } else if (!detailed)
                 sides(b.upper, low, high, b.plaster, 0, high);
         }
     }
@@ -151,6 +163,29 @@ struct Mason {
             lid(inner, deck, b.cap);
     }
 
+    void ridge_cap(Vector3 a, Vector3 c) {
+        const auto axis = Vector3Normalize(Vector3{c.x - a.x, 0, c.z - a.z});
+        const auto right = Vector3{axis.z, 0, -axis.x} * .118f;
+        const Vector3 above{0, .12f, 0}, below{0, .112f, 0};
+        const bool hip = a.y != c.y;
+        if (hip) {
+            a += axis * .16f;
+            c.y -= .016f;
+        }
+        // Chamfer the cap and sink its feet into the pitch.
+        const Vector3 section[]{Vector3Negate(right) - below, above * .47f - right, above - right * .54f,
+                                above + right * .54f,         right + above * .47f, right - below};
+        for (int i = 0; i < 5; ++i) {
+            const auto l = section[i], r = section[i + 1];
+            quad(a + l, c + l, c + r, a + r, b.cap);
+            if (i > 0) {
+                quad(a + section[0], a + l, a + r, a + r, fascia);
+                quad(c + section[0], c + r, c + l, c + l, fascia);
+            }
+        }
+        quad(a + section[0], a + section[5], c + section[5], c + section[0], fascia);
+    }
+
     void pitched() {
         const auto q = b.cover();
         const float w = (b.across ? q.depth() : q.width()) / 2, d = (b.across ? q.width() : q.depth()) / 2;
@@ -158,19 +193,25 @@ struct Mason {
             return point((q.left + q.right) / 2 + (b.across ? z : x), b.deck() + h,
                          (q.back + q.front) / 2 + (b.across ? -x : z));
         };
-        const float rise = b.rise - thickness;
+        const float cap = detailed && b.roof != Roof::shed ? .12f : 0.f;
+        const float rise = b.rise - thickness - cap;
         const Vector3 up{0, thickness, 0};
         if (b.roof == Roof::hip) {
             // Short hips leave a ridge even on near-square pads.
             const float ridge = d - .78f * w;
             const auto a = at(-w, -d, thickness), c = at(w, -d, thickness), e = at(w, d, thickness),
                        f = at(-w, d, thickness);
-            const auto front = at(0, -ridge, b.rise), back = at(0, ridge, b.rise);
+            const auto front = at(0, -ridge, thickness + rise), back = at(0, ridge, thickness + rise);
+            if (detailed) {
+                ridge_cap(front, back);
+                for (auto p : {a, c}) ridge_cap(p, front);
+                for (auto p : {e, f}) ridge_cap(p, back);
+            }
             face(a, f, back, front, b.cap, -2);
             face(front, back, e, c, b.cap, -2);
             face(a, front, c, c, b.cap, -2);
             face(f, e, back, back, b.cap, -2);
-            sides(q, b.deck(), b.deck() + thickness, fascia);
+            sides(q, b.deck(), b.deck() + thickness, fascia, 0, -1, Finish::metal);
             rim(q, b.upper, b.deck(), soffit, true);
             return;
         }
@@ -180,25 +221,28 @@ struct Mason {
         const auto a = at(-u, -v), c = at(u, -v), e = at(u, v), f = at(-u, v);
         const auto l = at(-u, -v, edge), r = at(u, -v, shed ? rise - edge : edge);
         const auto lb = at(-u, v, edge), rb = at(u, v, shed ? rise - edge : edge);
-        face(a, l, r, c, b.plaster);
-        face(c, r, rb, e, b.plaster);
-        face(e, rb, lb, f, b.plaster);
-        face(f, lb, l, a, b.plaster);
+        face(a, l, r, c, b.plaster, -1, Finish::gable);
+        face(c, r, rb, e, b.plaster, -1, Finish::gable);
+        face(e, rb, lb, f, b.plaster, -1, Finish::gable);
+        face(f, lb, l, a, b.plaster, -1, Finish::gable);
         if (!shed) {
-            face(l, at(0, -v, rise), r, r, b.plaster);
-            face(rb, at(0, v, rise), lb, lb, b.plaster);
+            face(l, at(0, -v, rise), r, r, b.plaster, -1, Finish::gable);
+            face(rb, at(0, v, rise), lb, lb, b.plaster, -1, Finish::gable);
         }
         const auto plane = [&](float x, float y, float right, float high) {
             auto p = at(x, -d, y), s = at(x, d, y), t = at(right, d, high), end = at(right, -d, high);
             face(p + up, s + up, t + up, end + up, b.cap, -2);
-            face(p, end, t, s, soffit);
-            face(p, p + up, end + up, end, fascia);
-            face(t, t + up, s + up, s, fascia);
-            if (x == -w) face(s, s + up, p + up, p, fascia);
-            if (right == w) face(end, end + up, t + up, t, fascia);
+            face(p, end, t, s, soffit, -1, Finish::soffit);
+            face(p, p + up, end + up, end, fascia, -1, Finish::metal);
+            face(t, t + up, s + up, s, fascia, -1, Finish::metal);
+            if (x == -w) face(s, s + up, p + up, p, fascia, -1, Finish::metal);
+            if (right == w) face(end, end + up, t + up, t, fascia, -1, Finish::metal);
         };
         plane(-w, 0, shed ? w : 0, rise);
-        if (!shed) plane(0, rise, w, 0);
+        if (!shed) {
+            plane(0, rise, w, 0);
+            if (detailed) ridge_cap(at(0, -d, rise + thickness), at(0, d, rise + thickness));
+        }
     }
 };
 } // namespace
@@ -225,10 +269,14 @@ void shade_pads(std::span<Color> mask, const parcels::Plan& plan, const Layout& 
     }
 }
 
-void append(std::vector<Batch>& batches, const parcels::Site& site, const Building& b) {
+void append(std::vector<Batch>& batches, const parcels::Site& site, const Building& b, bool detailed) {
     if (b.view_gap) return;
-    Mason builder{batches, site, b};
-    builder.walls();
+    Mason builder{{batches, site, b, detailed}};
+    if (detailed)
+        facades(builder);
+    else
+        builder.walls();
+    builder.transitions();
     if (b.roof == Roof::flat)
         builder.flat();
     else
