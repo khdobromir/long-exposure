@@ -21,7 +21,7 @@ struct Palette {
         frame = traditional && v < .66f ? walnut : v < .42f ? charcoal : v < .76f ? bronze : zinc;
         trim = traditional ? (dark ? walnut : cedar) : dark ? charcoal : zinc;
         accent = accents[static_cast<Id>(b.variation(44) * std::size(accents))];
-        constexpr Finish emblems[]{Finish::sign, Finish::diamond, Finish::sunrise, Finish::banner};
+        constexpr Finish emblems[]{Finish::signboard, Finish::diamond, Finish::sunrise, Finish::banner};
         emblem = emblems[static_cast<Id>(b.variation(65) * std::size(emblems))];
         // Carry the same glazing across the doors, shop bays and corner returns.
         const auto frontage = b.variation(66);

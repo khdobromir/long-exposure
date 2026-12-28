@@ -89,41 +89,9 @@ struct Layout {
 
 Layout compose(const terrain::Field& field, const streets::District& district, terrain::Seed seed);
 void shade_pads(std::span<Color> mask, const parcels::Plan& plan, const Layout& layout);
-// Stored in the colour alpha byte. Keep in step with architecture.frag.
+// Append only. The shader receives the same ordinal in the colour alpha byte.
 enum class Finish : unsigned char {
-    plain,
-    roof,
-    wall,
-    timber,
-    siding,
-    concrete,
-    tile,
-    seam,
-    metal,
-    glass,
-    curtain,
-    frosted,
-    lattice,
-    door,
-    shutter,
-    display,
-    canvas,
-    sign,
-    condenser,
-    entrance,
-    blinds,
-    privacy,
-    blade,
-    drain,
-    cladding,
-    lacquer,
-    gable,
-    balcony_door,
-    massing,
-    soffit,
-    diamond,
-    sunrise,
-    banner
+#include "finishes.inc"
 };
 struct Batch {
     terrain::Section surface;

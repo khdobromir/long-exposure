@@ -8,13 +8,7 @@ uniform vec3 eye;
 uniform bool coastal;
 out vec4 finalColor;
 
-// Finish in buildings.hpp. Opaque backing keeps glazing in the same pass.
-const int wall=2, timber=3, siding=4, concrete=5, tile=6, seam=7, metal=8;
-const int glass=9, curtain=10, frosted=11, lattice=12, door=13, shutter=14;
-const int display=15, canvas=16, signboard=17, condenser=18;
-const int massing=28, soffit=29, diamond=30, sunrise=31, banner=32;
-const int blinds=20, privacy=21, drain=23, cladding=24, lacquer=25, gable=26, balconyDoor=27;
-
+@FINISHES@
 vec3 air(vec3 color) {
     float d = distance(eye.xz,position.xz);
     if (!coastal) return mix(color, vec3(0.81,0.86,0.89), 1.0-exp(-0.0025*d));
@@ -58,7 +52,7 @@ vec3 glazing(vec3 frame, vec3 n, vec3 v, int kind) {
     float lateral=dot(v,vec3(n.z,0,-n.x));
     float behind=paint.x-lateral*.13;
     if(kind==frosted || (kind==privacy && uv.y<.46)) inside=vec3(.36,.44,.47);
-    if(kind==curtain || kind==balconyDoor) {
+    if(kind==curtain || kind==balcony_door) {
         float folds=.74+.1*sin(behind*57.0)+.07*sin(behind*32.0);
         float hem=.22+.095*sin(uv.y*5.0+1.2);
         float closed=kind==curtain ? .81 : .26;
@@ -83,7 +77,7 @@ vec3 glazing(vec3 frame, vec3 n, vec3 v, int kind) {
         col=mix(col,vec3(.77,.74,.62),.56*rule(uv.y-.407,.016,px.y));
         col+=vec3(.12,.081,.05)*rule(uv.y-.79,.009,px.y);
     }
-    if(kind==privacy || kind==balconyDoor) rail=max(rail,rule(uv.y-.46,.015,px.y));
+    if(kind==privacy || kind==balcony_door) rail=max(rail,rule(uv.y-.46,.015,px.y));
     if(kind==lattice) {
         col=mix(vec3(.22,.23,.21),vec3(.55,.53,.42),uv.y);
         rail=max(rail,max(repeatLine(paint.x*7.0,.11),rule(uv.y-.42,.019,px.y)));
@@ -127,7 +121,7 @@ void main() {
         base=roofing(base,n,kind);
     } else if(kind==metal) {
         base*=.76+.32*paint.y+.34*rule(paint.y-.87,.048,max(fwidth(paint.y),.0001));
-    } else if((kind>=glass && kind<=lattice) || kind==display || kind==privacy || kind==blinds || kind==balconyDoor) {
+    } else if((kind>=glass && kind<=lattice) || kind==display || kind==privacy || kind==blinds || kind==balcony_door) {
         finalColor=vec4(air(glazing(light*base,n,v,kind)),1);
         return;
     } else if(kind==lacquer) {

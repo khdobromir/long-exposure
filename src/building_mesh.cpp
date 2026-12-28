@@ -10,7 +10,7 @@ void Builder::quad(Vector3 a, Vector3 c, Vector3 d, Vector3 e, Color color, Fini
     const auto start = static_cast<unsigned short>(batch.colors.size());
     color.a = static_cast<unsigned char>(finish);
     // Keep graphics circular even on narrow, perpendicular sign housings.
-    const bool sign = finish == Finish::sign || finish == Finish::diamond || finish == Finish::sunrise ||
+    const bool sign = finish == Finish::signboard || finish == Finish::diamond || finish == Finish::sunrise ||
                       finish == Finish::banner;
     const float aspect = sign ? Vector3Distance(a, e) / Vector3Distance(a, c) : 1.f;
     const auto vertex = [&](Vector3 p, float u, float v) {

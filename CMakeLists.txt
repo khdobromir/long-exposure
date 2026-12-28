@@ -68,9 +68,23 @@ le_executable(long-exposure src/main.cpp ${scene_sources})
 target_link_libraries(long-exposure PRIVATE geography)
 
 # Ninja reruns configuration when a shader changes, even without relinking.
-foreach(shader IN ITEMS reference.vert reference.frag district.frag architecture.frag terrain.vert terrain.frag water.frag sky.vert sky.frag)
+foreach(shader IN ITEMS reference.vert reference.frag district.frag terrain.vert terrain.frag water.frag sky.vert sky.frag)
     configure_file(assets/shaders/${shader} assets/shaders/${shader} COPYONLY)
 endforeach()
+
+# The C++ enum and the packaged shader share the same ordered names.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS src/finishes.inc)
+file(STRINGS src/finishes.inc finishes)
+set(FINISHES "")
+set(index 0)
+foreach(entry IN LISTS finishes)
+    if(index GREATER 255 OR NOT entry MATCHES "^([a-z_]+),$")
+        message(FATAL_ERROR "Invalid finish at byte ${index}: ${entry}")
+    endif()
+    string(APPEND FINISHES "const int ${CMAKE_MATCH_1} = ${index};\n")
+    math(EXPR index "${index} + 1")
+endforeach()
+configure_file(assets/shaders/architecture.frag assets/shaders/architecture.frag @ONLY)
 
 include(CTest)
 if(BUILD_TESTING)

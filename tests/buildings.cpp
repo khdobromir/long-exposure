@@ -4,6 +4,11 @@
 #include <iostream>
 
 namespace {
+using buildings::Finish;
+static_assert(sizeof(Finish) == 1 && static_cast<int>(Finish::wall) == 2 &&
+              static_cast<int>(Finish::glass) == 9 && static_cast<int>(Finish::lattice) == 12 &&
+              static_cast<int>(Finish::banner) == 32);
+
 void check(bool valid, const char* message) {
     if (!valid) {
         std::cerr << message << '\n';
