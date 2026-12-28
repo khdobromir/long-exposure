@@ -1,6 +1,6 @@
 # Buildings on the hillside
 
-Use `--buildings --seed 42` to explore the district alone. The default [coastal scene](COAST.md) uses the same buildings. N clears the buildings to reveal the terraces. M shows the full candidate volumes and returns to the previous layer. Only the architectural layer has building collision. F3 reports the nearest frontage, dimensions, door coordinates, storeys and roof, or the reason for an open site. L includes rejected land proposals. See the [controls](../README.md#controls) for the other comparisons.
+Use `--buildings --seed 42` to explore the district alone. The default [coastal scene](COAST.md) uses the same buildings. Press H to see the same sites as plain massing and again to restore their facades. N clears the buildings to reveal the terraces. M shows the full candidate volumes and returns to the previous layer. Only the architectural layer has building collision. F3 reports the nearest frontage, dimensions, door coordinates, storeys and roof, or the reason for an open site. L includes rejected land proposals. See the [controls](../README.md#controls) for the other comparisons.
 
 ## From plot to silhouette
 
@@ -25,21 +25,35 @@ Residential floor heights are 2.72–3.15 m. Shop and apartment ground floors ri
 
 The layout checks the overlook centre, the longest stair near its top and partway down, a high junction and the overlook rim. For each viewpoint it tries 41 low targets from the middle of the plain outwards. A sampled ground test discards already hidden directions. Segment clipping against oriented solids finds likely obstructions. A trial can shorten the rear, narrow one side or remove one floor. Each change costs one unit of the viewpoint budget, an open site costs three. The entire direction must fit the remaining budget to accept a trial. Apartments, corners, stair landings and the tram strip are protected from vacancy. The small budgets preserve enclosed places.
 
-F3 shows the final rim count with conservative solid bounds. The survey below intersects actual roof triangles and may see more. Neither test asserts a water view. The district ends at the lower plain.
+F3 shows the final rim count with conservative solid bounds. The survey below intersects actual roof triangles and may see more. Neither test asserts a water view. The [coastal check](COAST.md#visibility-and-checks) targets the water directly.
+
+## Reading a street
+
+On seed 42, look along local +X from (22, −69) at the timber frontage above the steps. Compare it with the narrow shed roof near (−152, −3). On the western staircase, turn toward the balcony at (−82, 14), then look downhill over the tiled roofs. At (13, −177) the avenue has shop windows, awnings and a gap looking out to the water. Coordinates are X and Z in metres.
+
+[Facades](../src/facades.cpp) use a shared building palette. Frame metal, timber, cladding, shutters, rails, glazing and sign motifs come from independent site channels. Window treatments and equipment use the elevation, floor and bay. Varying a window leaves neighbouring buildings and the original sightline trials alone.
+
+Each wall has a horizontal axis and an outward normal. The ground floor reserves the gate axis for a closed door with a 19 cm recess, a threshold and jambs. Remaining spans are divided at a family-specific pitch. A narrow remnant stays solid. A wide living-room opening can have several sliding panes. Wall panels stop at the reveal, with four returns to the backing. Windows sit 10.5 cm inside the wall and shop displays sit 15 cm inside. Older houses pair deep eaves with timber boards, lattice doors, guards and shutters. Contemporary houses use more asymmetric openings, frosted utility windows and contrasting panels.
+
+Three probes per side and rear wall query nearby lots 2.8 m out. A close neighbour rising more than a metre above the pad favours small service windows on the first two storeys. Exposed walls can have full glazing and shops can turn a corner. These probes approximate enclosure. They do not model detailed occlusion by retaining walls. Side walls can also carry downpipes and shallow condenser boxes.
+
+Houses can have a balcony on the first upper floor if the gate and entrance canopy are clear and there is no wraparound lower eave. The balcony projects 0.68–1.13 m from the wall, with a matching sliding door, slab and open or solid guard. Apartment modules repeat at roughly 3.35 m intervals in the existing 0.86 m recess, with concrete slabs and privacy dividers. Office floors have shallower recesses. Older shops can be shuttered or have sloping awnings. Hanging signs, fascia panels and awnings share an accent. Four geometric emblems give the shops identities without lettering.
 
 ## Geometry and contact
 
-[Mesh construction](../src/building_mesh.cpp) emits stair enclosures, parapet wells, gable ends, ridges, fascia, exposed undersides and entrance canopies. The long dimension usually sets the ridge. Short hips retain a ridge even on square plans. Sloped roofs have 0.16 m vertical thickness. Available pad clearance limits the eaves. Compatible ground and upper rectangles leave only the exposed ledge or soffit to close between floors. A small contact gradient uses the spare alpha channel of the existing land mask. Wall shading follows the top edge of each storey.
+[Mesh construction](../src/building_mesh.cpp) emits stair enclosures, parapet wells, gable ends, ridges, fascia, exposed undersides and entrance canopies. The long dimension usually sets the ridge. Short hips retain a ridge even on square plans. Sloped roofs have 0.16 m vertical thickness. Chamfered ridge and hip caps fit within the original height. Metal seams or overlapping courses of curved tiles follow each slope. Flat roofs can carry equipment behind the parapet and an access door on the stair enclosure. Available pad clearance limits the eaves. Compatible ground and upper rectangles leave only the exposed ledge or soffit to close between floors. A small contact gradient uses the spare alpha channel of the existing land mask. Wall shading follows the top edge of each storey.
 
-The field shares a read-only layout. The renderer owns separate static indexed batches for buildings and previews and draws at most one layer over terraces. A face that would exceed 16-bit indexing starts another batch. Generation, shading and mesh extraction run on replacement. Movement uses the existing local parcel bins.
+The field shares a read-only layout. The renderer owns separate static indexed batches for detailed buildings, massing and previews and draws at most one layer over terraces. A face that would exceed 16-bit indexing starts another batch. Generation, shading and mesh extraction run on replacement. Movement uses the existing local parcel bins.
 
-[Walking](../src/exploration.cpp) resolves a 0.30 m disc against oriented bases and retaining edges in steps up to 0.14 m. Canopies and projections clear a standing observer. Flight tests vertical clearance against the base, upper volume, canopies, roof and access volume. Slopes, parapet wells and recessed upper bands have conservative outer bounds. Switching layers or replacing a scene resolves the walking pose and lifts an aerial camera clear of newly occupied space.
+[Architecture shading](../assets/shaders/architecture.frag) distinguishes plaster, concrete, timber, siding, trim, tile, metal, fabric, glass and equipment in one draw pass. Opaque glass blends a dark backing with a view-dependent sky and a simplified skyline. Sliding divisions, blinds and curtains are surface patterns. Repeated lines fade with their screen footprint. There are no interiors, actual reflected buildings or cast shadows. Fine edges can still shimmer in the distance. The meshes stay fixed at all viewing distances.
+
+[Walking](../src/exploration.cpp) resolves a 0.30 m disc against oriented bases and retaining edges in steps up to 0.14 m. Canopies and projections clear a standing observer. Flight tests vertical clearance against the base, upper volume, canopies, balcony, awning, hanging sign, roof and access volume. H keeps the detailed bounds in both views. The walking disc absorbs shallow trim and equipment without extra obstacles. Slopes, parapet wells and recessed upper bands have conservative outer bounds. Switching layers or replacing a scene resolves the walking pose and lifts an aerial camera clear of newly occupied space.
 
 ## Survey
 
-Build [building-metrics](../tests/building_metrics.cpp) in Release using the [README commands](../README.md#graphics-checks-and-limitations). The optional bounds are inclusive and default to 24 and 55. Invalid arguments return 2. A failed district returns 1. Audits check the parcel ID, oriented extents including projections, protected land, platform support, other approaches and structures, mesh indexing, winding, top height and projected roof area. A simulated observer walks to each door from the street and back. The separate [parcel survey](PARCELS.md#survey-results) checks the underlying gates, retaining edges and routes.
+Build [building-metrics](../tests/building_metrics.cpp) in Release using the [README commands](../README.md#graphics-checks-and-limitations). The optional bounds are inclusive and default to 24 and 55. Invalid arguments return 2. A failed district returns 1. Audits check the parcel ID, oriented extents including projections, protected land, platform support, other approaches and structures, gate alignment, floor-relative glazing, balcony doors and clearance, mesh indexing, winding, top height and projected roof area. A simulated observer walks to each door from the street and back. The separate [parcel survey](PARCELS.md#survey-results) checks the underlying gates, retaining edges and routes.
 
-Seeds 0–135 and 300–311 produced 39,515 buildings on 40,110 sites. The remaining 595 were view gaps. All 148 districts passed. Repeating 8, 20, 41, 42, 111, 122, 301 and 311 reproduced every non-timing column. These results cover a finite sample in one build environment.
+Seeds 0–135 and 300–311 produced 39,515 buildings on 40,110 sites. The remaining 595 were view gaps. All 148 districts passed. Repeating 8, 22, 42, 111, 122, 305 and 311 reproduced every non-timing column. These results cover a finite sample in one build environment.
 
 | Measure | Seed 42 | District mean |
 | --- | ---: | ---: |
@@ -60,30 +74,37 @@ From 1.65 m above walking grade, cast towards X = −200 to 200 m in 10 m steps 
 
 | Seed 42, directions out of 41 | Terraces | Preview | Built | Elevated | Sky | Near | Layers |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Rim | 41 | 7 | 8 | 25 | 41 | 0 | 1 |
+| Rim | 41 | 7 | 7 | 24 | 41 | 0 | 0 |
 | Centre | 11 | 2 | 2 | 25 | 41 | 0 | 0 |
-| Western bend | 38 | 3 | 4 | 26 | 41 | 8 | 0 |
-| Long descent | 41 | 6 | 7 | 32 | 41 | 5 | 0 |
-| Intermediate landing | 41 | 4 | 6 | 31 | 41 | 0 | 4 |
-| Oblique junction | 12 | 0 | 0 | 6 | 21 | 6 | 0 |
+| Long descent | 41 | 6 | 7 | 31 | 41 | 7 | 1 |
+| Intermediate landing | 41 | 4 | 6 | 31 | 41 | 0 | 3 |
 
-The survey follows the longest stair in each district. The bend and junction above are additional samples at (−112, 56) and (25, −9). Across the six western landings downhill on 42, the elevated count changes from 23 to 25, 28, 31, 23 and 28. The first landing loses one low opening against the preview. At the junction, nearby houses keep the street enclosed.
-
-Across the survey the mean rim count rose from 6.53 with previews to 10.51 with buildings. The [existing terrain and terrace limits](PARCELS.md) still matter. Seeds 8, 20, 41, 122 and 301 have no clear low targets from the centre even with bare terraces. On 122 moving four metres east from the rim increases the built count from two to six. A clear ray describes a direction through this district only.
+The survey follows the longest stair in each district. The mean rim count rose from 6.53 with previews to 10.34 with detailed buildings. The [terrain and terrace limits](PARCELS.md) still matter. Seeds 8, 20, 41, 122 and 301 have no clear low targets from the centre even with bare terraces. A clear ray describes a direction through this district only.
 
 ### Cost
 
-On a Ryzen 5 7430U with integrated Radeon graphics, the 148 Release builds averaged 297.07 ms of CPU generation through mesh extraction, including 9.60 ms for architecture. This excludes validation and GPU upload. Seed 305 took 508.31 ms. Six separate replacements of 305 averaged 500.62 ms including 335.38 ms for primary generation. In a separate sequence of 48 hidden replacements the mean was 286.63 ms, including 2.96 ms of upload submission. Seed and network changes are synchronous and can interrupt movement.
+The Release survey generated both layers on replacement. The detailed meshes ranged from 284,728 to 455,964 triangles in 9–14 indexed batches. On 42 the detailed layer uses 722,288 vertices and 359,440 triangles in 12 batches, about 26.9 MiB of arrays. The resident comparison adds 42,512 vertices and 21,104 triangles in one batch. The layout adds 39,200 bytes. These counts exclude allocator overhead and driver storage.
 
-Every surveyed district fit a single additional indexed batch. On 42 it contains 42,512 vertices and 21,104 triangles, about 1.83 MB of array data. The layout adds 32,672 bytes. These counts exclude allocator overhead and driver storage.
+On a Ryzen 5 7430U, complete coastal CPU generation over the same 148 seeds averaged 472.13 ms with p95 508.88 ms. Architecture took 53.63 ms on average, including layout, pad shading and both meshes. These times exclude upload and validation. Synchronous changes can interrupt movement.
 
-A visible, focused 1920 × 1080 Release run on native Wayland with Mesa 26.3.3, the statistics overlay, VSync requested and the 60 FPS limiter gave the following timings. Scene GPU time uses OpenGL elapsed queries around the scene draw. Frame intervals include presentation and sleep.
+On the integrated Radeon, a focused 1920 × 1080 Release run used native Wayland, Mesa 26.3.3, the statistics overlay, VSync requested and the 60 FPS limiter. Times below are milliseconds. Intervals include presentation and sleep. CPU is main-thread time. Scene GPU uses an OpenGL elapsed query. Architecture GPU uses timestamps around the building batches. Both exclude the overlay.
 
-| Route | Frames | Mean interval | p95 | Mean scene GPU |
-| --- | ---: | ---: | ---: | ---: |
-| Walking, wall and entry | 875 | 16.75 ms | 16.80 ms | 1.73 ms |
-| Western stairs both ways | 2,886 | 16.76 ms | 16.98 ms | 1.99 ms |
-| Flight | 240 | 16.76 ms | 17.00 ms | 1.70 ms |
-| Four seed changes | 4 | 277.79 ms | 313.22 ms | 1.98 ms |
+| View | Frames | Mean interval | p95 | CPU | Scene GPU | Architecture GPU |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Close entrance | 240 | 16.77 | 17.04 | 0.67 | 3.20 | 1.28 |
+| House row | 240 | 16.79 | 17.09 | 0.74 | 2.66 | 1.08 |
+| Apartments | 240 | 16.76 | 17.01 | 0.68 | 2.67 | 1.14 |
+| Roofscape | 240 | 16.76 | 16.82 | 0.68 | 4.71 | 1.16 |
+| Avenue | 240 | 16.78 | 17.07 | 0.66 | 3.59 | 1.06 |
+| Local street | 240 | 16.76 | 17.04 | 0.65 | 3.79 | 0.92 |
+| Stair ascent | 723 | 16.77 | 17.06 | 0.69 | 3.27 | 0.93 |
+| Stair descent | 723 | 16.77 | 17.05 | 0.69 | 4.49 | 1.06 |
+| Promenade | 240 | 16.78 | 17.07 | 0.69 | 2.63 | 0.88 |
+| Lookout | 240 | 16.76 | 17.02 | 0.68 | 3.83 | 0.98 |
+| Flight | 240 | 16.75 | 16.84 | 0.66 | 3.97 | 0.79 |
+| Low over water | 240 | 16.75 | 16.84 | 0.62 | 3.79 | 0.78 |
+| Regional panorama | 240 | 16.75 | 16.78 | 0.64 | 3.81 | 0.81 |
+| All exploration | 4,086 | 16.77 | 17.05 | 0.68 | 3.64 | 0.99 |
+| Original nine routes | 3,126 | 16.77 | 17.05 | 0.67 | 3.75 | 0.94 |
 
-The 4,001 ordinary frames averaged 16.76 ms with p95 16.92 ms, main-thread CPU 0.56 ms and scene GPU 1.91 ms. Adding 240 preview flight frames for comparison with the [earlier parcel routes](PARCELS.md) gives 16.76 ms, 16.93 ms, 0.55 ms and 1.89 ms respectively. The cap limits conclusions about GPU headroom.
+The last row excludes the first four pans for comparison with the [plain massing run](COAST.md#cost). Mean scene GPU time on those routes rose from 2.92 to 3.75 ms. Peak visible process RSS including driver allocations rose from about 172 to 204.5 MiB. Four separate frames with seed changes averaged 433.85 ms. A capped run cannot establish maximum throughput.

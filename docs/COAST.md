@@ -39,13 +39,15 @@ For the built coast, the generator chooses a reset position from twelve points d
 
 Run [coast-metrics](../tests/coast_metrics.cpp) with the [Release commands](../README.md#graphics-checks-and-limitations). The survey checks matched boundary edges, triangles, channel clearance, routes, building access, both walks to the quay and the walk to the lookout. It samples ground and tests building triangles toward 41 points on the water at Z = −420 and 41 elevated targets at Y = 32, Z = −630. These measure openings through the foreground. Separately, 41 vertical slices through the regional mesh test water passages to Z = −1,300 and higher silhouettes behind earlier ridges in three depth bands. Counts describe directions, independent of camera crop.
 
-Across seeds 0–135 and 300–311 the selected lookout exposed 30–41 water targets. Some stairways were completely enclosed. On seed 42 the terrace center, rim, selected lookout, long descent, landing and basin exposed 26, 25, 40, 20, 18 and 41 respectively. Each seed had at least three open passage directions and at least 26 directions with overlapping relief.
+In a massing survey over seeds 0–135 and 300–311 the selected lookout exposed 30–41 water targets. Some stairways were completely enclosed. On seed 42 the terrace center, rim, selected lookout, long descent, landing and basin exposed 26, 25, 40, 20, 18 and 41 respectively. Each seed had at least three open passage directions and at least 26 directions with overlapping relief.
+
+With detailed facades, seeds 8, 22, 42, 111, 122, 305 and 311 retained the same lookout water counts. On 42 all six water counts held. Close trim and projections can narrow individual openings. The descent on 8 admitted five directions instead of seven and the landing on 122 admitted six instead of seven.
 
 ## Cost
 
-The four land meshes, port and water add six static mesh submissions. Seed 42 adds 312,271 triangles and 6.9 MiB of vertex and index data before driver overhead. On a Ryzen 5 7430U, the 148-seed Release survey averaged 126 ms for regional generation and 411 ms for complete CPU construction, compared with 297 ms for the district alone. The p95 was 452 ms. Seeds 55, 102 and 305 exceeded 500 ms, with a maximum of 613 ms. Rebuilding is synchronous. F3 shows generation time and submitted triangles. GPU timings require a separate measurement.
+The four land meshes, port and water add six static mesh submissions. Seed 42 adds 312,271 triangles and 6.9 MiB of vertex and index data before driver overhead. With plain building massing on a Ryzen 5 7430U, the 148-seed Release survey averaged 126 ms for regional generation and 411 ms for complete CPU construction, compared with 297 ms for the district alone. The p95 was 452 ms. Seeds 55, 102 and 305 exceeded 500 ms, with a maximum of 613 ms. Rebuilding is synchronous. F3 shows generation time and submitted triangles. GPU timings require a separate measurement.
 
-A focused 1920 × 1080 Release run on the integrated Radeon under native Wayland used the 60 FPS limiter, VSync request and statistics overlay. OpenGL elapsed queries covered scene drawing. Timestamps isolated the land and port meshes and the water pass. Intervals include presentation and sleep.
+See [detailed architecture timings](BUILDINGS.md#cost) for the current coast. For comparison, a focused 1920 × 1080 Release run with plain massing on the integrated Radeon under native Wayland used the 60 FPS limiter, VSync request and statistics overlay. OpenGL elapsed queries covered scene drawing. Timestamps isolated the land and port meshes and the water pass. Intervals include presentation and sleep.
 
 | View | Frames | Mean interval | p95 | Mean scene GPU | Land and port GPU | Water GPU |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -59,4 +61,4 @@ A focused 1920 × 1080 Release run on the integrated Radeon under native Wayland
 | Low over water | 240 | 16.75 ms | 16.80 ms | 3.08 ms | 0.34 ms | 1.68 ms |
 | Regional panorama | 240 | 16.78 ms | 17.08 ms | 3.08 ms | 0.92 ms | 0.83 ms |
 
-The 3,127 exploration frames averaged 0.64 ms on the main thread and 2.92 ms on the GPU. The [district-only run](BUILDINGS.md#cost) averaged 0.56 and 1.91 ms over a different set of views. Peak process RSS rose from 156 to 172 MiB, including driver allocations. Four separate frames with seed changes averaged 401 ms.
+The 3,127 exploration frames averaged 0.64 ms on the main thread and 2.92 ms on the GPU. Peak process RSS reached 172 MiB, including driver allocations. Four separate frames with seed changes averaged 401 ms.
