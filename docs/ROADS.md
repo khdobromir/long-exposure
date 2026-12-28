@@ -1,6 +1,6 @@
 # Primary roads
 
-The northern tram avenue, central valley and two climbs give the district a readable structure from eye height. The west road winds up to the overlook. The east road has room for a wider traverse. A common landform keeps the district recognizable across seeds. Terrain and available space determine the bends and which return connections fit. Use `--roads` to explore this network independently. The [street scene](STREETS.md) adds local streets and walking connections to a copy of the primary graph. The [default district](PARCELS.md) fits sites after street integration. Press P there to compare the two networks. The statistics below describe primary roads alone.
+The northern tram avenue, central valley and two climbs give the district a readable structure from eye height. The west road winds up to the overlook. The east road has room for a wider traverse. A common landform keeps the district recognizable across seeds. Terrain and available space determine the bends and which return connections fit. Use `--roads` to explore this network independently. The [street scene](STREETS.md) adds local streets and walking connections to a copy of the primary graph. The [default district](BUILDINGS.md) fits sites and buildings after street integration. Press P there to compare the two networks. The statistics below describe primary roads alone.
 
 ## Coordinates and configuration
 

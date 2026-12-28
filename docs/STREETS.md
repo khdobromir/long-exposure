@@ -1,6 +1,6 @@
 # Local streets and hillside walks
 
-Start with `--streets --seed 42` or press B from the default [parcel district](PARCELS.md). From the western lookout, the long road follows the ridge while a concrete stair drops straight toward the valley. The lower plain has shorter cross streets and the eastern ridge has a separate cluster of contour roads. The generator leaves much of the steep ground open.
+Start with `--streets --seed 42` or press B from the default [built district](BUILDINGS.md). From the western lookout, the long road follows the ridge while a concrete stair drops straight toward the valley. The lower plain has shorter cross streets and the eastern ridge has a separate cluster of contour roads. The generator leaves much of the steep ground open.
 
 Press **P** to compare [primary roads](ROADS.md) with the full district. **F10** switches to the [original field](TERRAIN.md). Both change the active walking surface. **F9** cycles through the road inspections, then the orientation field, potential development depth, pedestrian links, landings and distance savings. Raw search and refined route overlays describe the primary planner. The graph shows the active network. See [controls](../README.md#controls).
 
