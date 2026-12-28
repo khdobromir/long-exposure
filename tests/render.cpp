@@ -147,7 +147,26 @@ bool check_parcels() {
     if (!scene.toggle_parcels() || !scene.field().development() || !ColorIsEqual(plain, sample({})))
         return false;
     auto observer = Observer(scene.field(), {{q.x, 0, q.y}});
-    if (!scene.rebuild(43)) return false;
+    if (!scene.rebuild(67)) return false;
+    // Look straight down across the residential stripe at each oblique mouth.
+    const auto stripe = [&](Vector2 p, Vector2 outward) {
+        const auto point = p + Vector2Normalize(outward) * 1.77f;
+        BeginDrawing();
+        scene.draw({{point.x, scene.field().ground(point.x, point.y) + 1, point.y},
+                    std::atan2(outward.y, outward.x) * RAD2DEG, -89.99f, 45}, {});
+        auto frame = LoadImageFromScreen();
+        EndDrawing();
+        if (!IsImageValid(frame)) return -1;
+        int peak = 0;
+        for (int x = -15; x <= 15; ++x)
+            peak = std::max(peak, int(GetImageColor(frame, frame.width / 2 + x, frame.height / 2).r));
+        UnloadImage(frame);
+        return peak;
+    };
+    const int traffic = stripe({-91.80f, 57.03f}, {-.66f, -.75f});
+    const int foot = stripe({-98.55f, 62.66f}, {.68f, .73f});
+    std::printf("Residential stripe at traffic and stair mouths: %d %d\n", traffic, foot);
+    if (traffic < 20 || traffic > 115 || foot < 135) return false;
     observer.resettle(scene.field());
     auto v = observer.view().position;
     return std::abs(v.y - scene.field().ground(v.x, v.z) - tuning::eye) < 0.0001f;

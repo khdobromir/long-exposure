@@ -50,8 +50,9 @@ vec3 streets(vec3 ground, float sun) {
     float street = max(localInset.x, localInset.y);
     float minor = max(street, path);
     float inset = max(primary, minor);
-    // Terminate concrete at the lip of the receiving street, even on an oblique approach.
-    float foot = smoothstep(-0.08, 0.08, path - street) * (1.0 - smoothstep(0.0, 0.22, street));
+    float pathAA = clamp(0.55 * fwidth(path), 0.001, 0.5);
+    float streetAA = clamp(0.55 * fwidth(street), 0.001, 0.5);
+    float foot = smoothstep(-pathAA, pathAA, path) * (1.0 - smoothstep(-streetAA, streetAA, street));
     bool laneStreet = localInset.y > localInset.x;
     float pixel = clamp(fwidth(inset), 0.001, 1.0);
     float cover = smoothstep(-0.55 * pixel, 0.55 * pixel, inset);
@@ -84,10 +85,19 @@ vec3 streets(vec3 ground, float sun) {
     float shoulder = 1.0 - smoothstep(-0.5 * blur, 0.5 * blur, edge);
     float joint = stripe(mod(position.x, 2.0) - 1.0, 0.01, fwidth(position.x));
     vec3 paving = slab - vec3(tram ? joint * 0.12 : 0.0);
-    vec3 surface = mix(asphalt, paving, shoulder * 0.84);
-    surface = mix(surface, drain, stripe(edge + 0.06, 0.045, blur));
+    // A vehicle mouth cuts through the verge and interrupts both edge treatments.
+    float mouth = smoothstep(-streetAA, streetAA, street - 0.12);
+    float lip = smoothstep(0.04, 0.15, street);
+    vec3 local = mix(vec3(0.59, 0.59, 0.54), vec3(0.32, 0.34, 0.35), lip);
+    if (laneStreet) local = mix(vec3(0.27, 0.29, 0.30), vec3(0.42, 0.41, 0.39), lip);
+    vec3 concrete = mix(vec3(0.43, 0.44, 0.42), vec3(0.71, 0.69, 0.62), smoothstep(0.04, 0.15, path));
+    local = mix(local, concrete, foot);
+    float vergeAA = clamp(0.55 * fwidth(primary), 0.001, 0.5);
+    vec3 verge = mix(local, mix(asphalt, paving, 0.84), smoothstep(-vergeAA, vergeAA, primary));
+    vec3 surface = mix(asphalt, mix(verge, local, mouth), shoulder);
+    surface = mix(surface, drain, stripe(edge + 0.06, 0.045, blur) * (1.0 - mouth));
     surface = mix(surface, ivory, stripe(edge - 0.18, 0.055 - 0.016 * residential, blur)
-                                   * (1.0 - 0.3 * residential));
+                                   * (1.0 - 0.3 * residential) * (1.0 - mouth));
     float lane = stripe(paint.x, 0.065, fwidth(paint.x));
     float dash = stripe(mod(paint.y, 8.0) - 4.0, 1.65, fwidth(paint.y));
     if (collector && !tram && grading.y > 6.0 && bands.x < -1.0)
@@ -100,13 +110,6 @@ vec3 streets(vec3 ground, float sun) {
         surface = mix(surface, vec3(0.14, 0.18, 0.22), stripe(rail, 0.094, pixel));
         surface = mix(surface, vec3(0.76, 0.79, 0.80), stripe(rail, 0.039, pixel));
     }
-    float lip = smoothstep(0.04, 0.15, minor);
-    vec3 local = mix(vec3(0.59, 0.59, 0.54), vec3(0.32, 0.34, 0.35), lip);
-    if (laneStreet) local = mix(vec3(0.27, 0.29, 0.30), vec3(0.42, 0.41, 0.39), lip);
-    local = mix(local, mix(vec3(0.43, 0.44, 0.42), vec3(0.71, 0.69, 0.62), lip), foot);
-    float entrance = smoothstep(-0.15, 0.15, minor) * (1.0 - smoothstep(0.0, 0.85, primary));
-    if (minor > primary && primary < 0.0) surface = local;
-    else if (!tram || primary < 1.8) surface = mix(surface, local, entrance);
     vec3 lit = surface * (vec3(0.57, 0.62, 0.69) + sun * vec3(0.68, 0.59, 0.48));
     return mix(ground, air(lit), cover);
 }
@@ -267,6 +270,12 @@ void main() {
     } else {
         color = n * 0.5 + 0.5;
     }
+    // Private approaches are part of the ground beneath every public surface.
+    if (parcelMode >= 0 && mode == 0 && roadMode <= 0 && roadMode != -3) {
+        float path = texture(texture0,position.xz/vec2(textureSize(texture0,0))+0.5).b;
+        float pixel = max(0.018, fwidth(path));
+        color = mix(color, vec3(0.48,0.47,0.43)+0.17*sun, smoothstep(0.44-pixel,0.44+pixel,path));
+    }
     if (mode == 4) {
         float delta = roadMode < 0 ? 0.0 : grading.x;
         vec3 ink = delta < 0.0 ? vec3(0.14, 0.60, 1.0) : vec3(1.0, 0.47, 0.14);
@@ -300,11 +309,6 @@ void main() {
             vec3 lit = pavement * (vec3(0.57,0.62,0.69) + sun * vec3(0.68,0.59,0.48));
             color = mix(color,air(lit),smoothstep(-0.55*pixel,0.55*pixel,inset));
         }
-    }
-    if (parcelMode >= 0 && mode == 0 && roadMode <= 0 && roadMode != -3) {
-        float path = texture(texture0,position.xz/vec2(textureSize(texture0,0))+0.5).b;
-        float pixel = max(0.018, fwidth(path));
-        color = mix(color, vec3(0.48,0.47,0.43)+0.17*sun, smoothstep(0.44-pixel,0.44+pixel,path));
     }
     if (roadMode != -3 && (parcelMode == 1 || parcelMode == 7)) color = land(color);
     if (contours) {

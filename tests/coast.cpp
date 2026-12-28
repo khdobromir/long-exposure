@@ -29,7 +29,7 @@ int main() {
     auto& field = surface.field;
     field.develop(parcels::develop(field, district, 42));
     field.build(district, 42);
-    check(field.development()->sites.size() == 272 && field.architecture()->gaps == 5,
+    check(field.development()->sites.size() == 273 && field.architecture()->gaps == 5,
           "Protected district changed");
     check(field.development()->near({-195, -400}).empty() &&
               field.development()->near({1e30f, -1e30f}).empty(),

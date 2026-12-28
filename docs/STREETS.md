@@ -87,9 +87,11 @@ The [foundation](../src/stairs.hpp) reserves the underlying grid within 1.42 m o
 
 ## Surface and inspection
 
+Where a local street or walking connection splits a through street, the two arms of the higher class share the nearest projected profile. This prevents a steep side path and the radial end of the opposite arm from pulling a wheel track uphill. The correction fades along the arms over the last 3 m of their grading reach and across the road from 1.5 m inside the corridor to 4.5 m outside. At stairs it also fades toward the first level chord at each end. Equal peers retain the weighted junction surface. The hard grade and excavation checks still apply.
+
 Integrate the expanded graph into a fresh copy of the base heights. Project grade constraints on every crossed triangle, using double precision to find short crossings near grid vertices. Targets are 99% of each primary cap and 96% of the added classes' caps. Allow up to 320 passes on an expanded graph and 40 on primary roads alone. A failed hard grade check aborts replacement.
 
-The [terrain shader](../assets/shaders/terrain.frag) combines the original road bands with three byte-encoded insets and a signed lateral offset in units of path half-width. Interpolate the offset before taking its absolute value, cap the ends radially and blend concrete into the entrance lip. Muted asphalt, lighter lanes and pale concrete distinguish routes without adding centre lines. Stair decks share one draw batch. F9 grades mark the stepped section as steep, including its landings. Cut/fill hides the deck to expose the foundation. The F3 ground height follows walking contact while its slope comes from the triangle underneath.
+The [terrain shader](../assets/shaders/terrain.frag) combines the original road bands with three byte-encoded insets and a signed lateral offset in units of path half-width. Interpolate the offset before taking its absolute value, cap the ends radially and stop concrete at the public verge. Only vehicle branches interrupt the gutter and white stripe. Their asphalt meets the actual paved edge. Private approaches shade the ground before the street pass. Muted asphalt, lighter lanes and pale concrete distinguish routes without adding centre lines. Stair decks share one draw batch. F9 grades mark the stepped section as steep, including its landings. Cut/fill hides the deck to expose the foundation. The F3 ground height follows walking contact while its slope comes from the triangle underneath.
 
 ## Determinism and cost
 

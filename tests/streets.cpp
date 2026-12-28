@@ -34,6 +34,32 @@ void triangle_limits(terrain::Seed seed) {
         if (edge.kind != Class::stair) survey::measure_surface(validator, edge, surface.field);
 }
 
+void collector_junctions() {
+    const auto raw = terrain::generate(67);
+    const auto district = grow(raw, roads::generate(raw).graph, 67);
+    const auto surface = roads::integrate(raw, district.graph, terrain::coast, {}, district.stairs);
+    // Opposite arms at the stair mouth and two oblique lanes. The design climbs at 7–9%.
+    for (Id id : {105u, 82u, 78u}) {
+        const auto& node = district.graph.nodes.at(id);
+        const auto& arm = district.graph.edges.at(node.incident.front());
+        check(arm.kind == Class::collector && node.incident.size() == 3, "Collector fixture");
+        const auto next = arm.from == id ? arm.line[1] : arm.line[arm.line.size() - 2];
+        const auto axis = Vector2Normalize(next.xz - node.site.xz);
+        for (float offset : {-2.94f, -1.47f, 0.f, 1.47f, 2.94f}) {
+            float last = 0, grade = 0;
+            for (int i = -10; i <= 10; ++i) {
+                const auto p = node.site.xz + axis * (.5f * static_cast<float>(i)) +
+                               Vector2{-axis.y, axis.x} * offset;
+                const float y = surface.field.ground(p.x, p.y);
+                const float slope = 2 * (y - last);
+                if (i > -9) check(std::abs(slope - grade) < .08f, "Buckled collector cross-section");
+                grade = slope;
+                last = y;
+            }
+        }
+    }
+}
+
 void directions() {
     for (float slope : {0.f, 1e-8f, 0.11f, 0.25f}) {
         terrain::Grid grid{40, 40, 1};
@@ -118,6 +144,7 @@ void climb(const terrain::Field& field, const Stairway& s) {
 
 int main() {
     directions();
+    collector_junctions();
     triangle_limits(6);
     triangle_limits(102);
     {

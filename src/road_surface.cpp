@@ -15,6 +15,7 @@ struct Projection {
 
 struct Blend {
     float sum{}, weight{}, influence{}, nearest{blocked};
+    float receiver{}, distance{blocked}, share{}, approach{1};
 };
 
 float smooth(float x) {
@@ -161,6 +162,31 @@ Surface integrate(const terrain::Field& original, const Graph& graph, const terr
         const float half = edge.design.width / 2;
         const float reach = half + settings.shoulder;
         const Id kind = static_cast<Id>(std::min(edge.kind, Class::passage));
+        // A split through street shares one cross-section across the branch.
+        const auto through = [&](Id at) {
+            const auto& arms = graph.nodes[at].incident;
+            if (arms.size() < 3 || edge.kind >= Class::passage) return false;
+            int peers = 0;
+            bool branch = false;
+            for (Id id : arms) {
+                if (graph.edges[id].kind < edge.kind) return false;
+                peers += graph.edges[id].kind == edge.kind;
+                branch |= graph.edges[id].kind >= Class::local;
+            }
+            return peers == 2 && branch;
+        };
+        const bool start = through(edge.from), end = through(edge.to);
+        // The first level chord marks the end of each straight stair approach.
+        const auto ramp = [&](bool reverse) {
+            if (edge.kind != Class::stair) return 0.f;
+            const auto& line = edge.line;
+            const auto point = [&](Id i) { return line[reverse ? line.size() - i - 1 : i]; };
+            for (Id i = 1; i < line.size(); ++i)
+                if (point(i).height == point(i - 1).height)
+                    return Vector2Distance(point(0).xz, point(i - 1).xz);
+            return edge.length;
+        };
+        const float low = ramp(false), high = ramp(true);
         project(edge, grid, reach, samples, touched, [&](Id index, Projection hit) {
             const float distance = std::sqrt(hit.distance2);
             const float inset = half - distance;
@@ -180,6 +206,18 @@ Surface integrate(const terrain::Field& original, const Graph& graph, const terr
                 blend.nearest = distance;
                 finish.grade = hit.grade;
             }
+            const float along =
+                std::min(start ? hit.station : blocked, end ? edge.length - hit.station : blocked);
+            if (along < reach && distance < blend.distance) {
+                blend.distance = distance;
+                blend.receiver = hit.height;
+                blend.share = smooth((reach - along) / 3) * smooth((inset + 4.5f) / 6.f);
+            }
+            // The approach has to meet a fixed stair foundation beyond the junction.
+            if (edge.kind == Class::stair) {
+                const float remaining = std::max(low - hit.station, high - (edge.length - hit.station));
+                blend.approach = smooth((remaining + 1) / 6);
+            }
             const float influence = smooth((reach - distance) / settings.shoulder);
             const float scale = 1 + hit.distance2;
             const float weight = influence / (scale * scale);
@@ -197,7 +235,8 @@ Surface integrate(const terrain::Field& original, const Graph& graph, const terr
             heights[index] = h;
             const auto blend = blends[index];
             if (blend.weight == 0 || z <= land.foot) continue;
-            const float target = blend.sum / blend.weight;
+            const float target =
+                std::lerp(blend.sum / blend.weight, blend.receiver, blend.share * blend.approach);
             const float limit = settings.routing.max_cut;
             const float change = std::clamp((target - h) * blend.influence, -limit, limit);
             heights[index] = h + change;

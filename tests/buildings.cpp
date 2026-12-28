@@ -60,7 +60,7 @@ int main() {
     const auto repeat = buildings::compose(field, district, 42);
     const auto& sites = field.development()->sites;
     check(layout.lots.size() == sites.size() && layout.lots.size() == repeat.lots.size() &&
-              sites.size() == 272 && layout.gaps == 5,
+              sites.size() == 273 && layout.gaps == 5,
           "building count");
     survey::BuildingAudit audit;
     bool moved = false, lifted = false;
