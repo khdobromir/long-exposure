@@ -97,6 +97,7 @@ struct Landscape {
     std::span<const Terrace> terraces;
 };
 extern const Landscape coast;
+float relief_noise(Seed seed, float x, float z);
 float noise(Seed seed, float x, float z);
 Field generate(Seed seed, Grid grid = {}, const Landscape& landscape = coast, float variation = 4);
 

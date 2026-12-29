@@ -130,13 +130,22 @@ float lattice(Seed seed, int x, int z) {
     return static_cast<float>((n ^ (n >> 16)) >> 8) / 8388608.f - 1;
 }
 
+float interpolate(Seed seed, float x, float z, auto mix) {
+    const int i = static_cast<int>(std::floor(x)), j = static_cast<int>(std::floor(z));
+    const float u = smooth(x - static_cast<float>(i)), v = smooth(z - static_cast<float>(j));
+    return mix(mix(lattice(seed, i, j), lattice(seed, i + 1, j), u),
+               mix(lattice(seed, i, j + 1), lattice(seed, i + 1, j + 1), u), v);
+}
 } // namespace
 
 float noise(Seed seed, float x, float z) {
-    const int i = static_cast<int>(std::floor(x)), j = static_cast<int>(std::floor(z));
-    const float u = smooth(x - static_cast<float>(i)), v = smooth(z - static_cast<float>(j));
-    return std::lerp(std::lerp(lattice(seed, i, j), lattice(seed, i + 1, j), u),
-                     std::lerp(lattice(seed, i, j + 1), lattice(seed, i + 1, j + 1), u), v);
+    return interpolate(seed, x, z, [](float a, float b, float t) { return std::lerp(a, b, t); });
+}
+
+// Regional relief never feeds routing. Its bounded values and weights allow a
+// single interpolation formula across zero without changing district rounding.
+float relief_noise(Seed seed, float x, float z) {
+    return interpolate(seed, x, z, [](float a, float b, float t) { return (1 - t) * a + t * b; });
 }
 
 float Curve::center(float z) const {

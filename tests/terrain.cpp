@@ -80,6 +80,13 @@ bool overlooks_plain(const Field& field, Vector2 point) {
 }
 
 void generation() {
+    // Regional interpolation keeps the same lattice and continuous shape.
+    for (int i = -32; i <= 32; ++i)
+        for (int j = -32; j <= 32; ++j) {
+            const float x = static_cast<float>(i) / 5, z = static_cast<float>(j) / 7;
+            check(std::abs(relief_noise(77, x, z) - noise(77, x, z)) < .000001f, "Regional noise drift");
+        }
+
     auto broken = coast;
     broken.crest = broken.foot;
     try {

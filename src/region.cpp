@@ -6,7 +6,7 @@
 
 namespace coast {
 namespace {
-using terrain::noise;
+using terrain::relief_noise;
 using terrain::Section;
 using terrain::Seed;
 
@@ -42,14 +42,15 @@ struct Relief {
     float operator()(float x, float z) const {
         const float radius = std::max(std::abs(x), std::abs(z));
         if (radius <= 200) return district.sample(x, z).height;
+        if (z >= -330 && z < -200 && std::abs(x) <= 400) return -30;
         const float size = std::clamp(radius * .00083f, 1.f, 4.f);
-        const float broad = noise(seed + 41, x / 450, z / 450);
-        const float shoulder = noise(seed + 42, x / 161, z / 161);
-        const float fine = noise(seed + 43, (x + z) / 67, (z - x) / 67);
-        const float detail = noise(seed + 44, x / 21, z / 21);
+        const float broad = relief_noise(seed + 41, x / 450, z / 450);
+        const float shoulder = relief_noise(seed + 42, x / 161, z / 161);
+        const float fine = relief_noise(seed + 43, (x + z) / 67, (z - x) / 67);
+        const float detail = relief_noise(seed + 44, x / 21, z / 21);
         const float rough = 24 * shoulder + 8 * fine + 2.8f * detail;
         const float u = x + size * (72 * broad + rough);
-        const float v = z + size * (62 * noise(seed + 45, x / 301, z / 301) + 32 * shoulder + 8 * fine);
+        const float v = z + size * (62 * relief_noise(seed + 45, x / 301, z / 301) + 32 * shoulder + 8 * fine);
         float h = -32;
         if (z < -330) {
             for (const auto& r : ridges) {
@@ -96,10 +97,10 @@ struct Relief {
             // The neighboring slopes back away from the tram bench.
             const float inland = z - coastZ;
             const float belt = fade(55, 545, inland);
-            const float upland = 95 + 70 * broad + rough + 28 * noise(seed + 81, u / 233, v / 232);
+            const float upland = 95 + 70 * broad + rough + 28 * relief_noise(seed + 81, u / 233, v / 232);
             const float hills = fade(500, 1800, z + std::abs(x) * .25f);
             float mainland = deck + std::min(0.f, inland * .63f) +
-                             belt * (upland + hills * (120 + 88 * noise(seed + 49, u / 850, v / 570)));
+                             belt * (upland + hills * (120 + 88 * relief_noise(seed + 49, u / 850, v / 570)));
             if (std::abs(x) <= 400 && z < -200) mainland = -30;
             if (z >= -200 && radius < 490) {
                 const auto edgeSample = district.sample(x, z);

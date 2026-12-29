@@ -4,7 +4,18 @@ namespace buildings {
 namespace {
 void face(std::vector<Batch>& batches, Vector3 a, Vector3 c, Vector3 d, Vector3 e, Color color,
           Finish finish, float repeats, float top) {
-    if (batches.empty() || batches.back().colors.size() > 65532) batches.emplace_back();
+    if (batches.empty()) {
+        batches.emplace_back();
+    } else if (batches.back().colors.size() > 65532) {
+        // Only a district exhausts a batch. Keep single-house queries small.
+        auto& next = batches.emplace_back();
+        constexpr std::size_t capacity = 65536;
+        next.colors.reserve(capacity);
+        next.uv.reserve(capacity * 2);
+        next.surface.positions.reserve(capacity * 3);
+        next.surface.normals.reserve(capacity * 3);
+        next.surface.indices.reserve(capacity * 3 / 2);
+    }
     auto& batch = batches.back();
     auto& mesh = batch.surface;
     const auto n = Vector3Normalize(Vector3CrossProduct(c - a, d - a));
