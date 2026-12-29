@@ -23,6 +23,21 @@ float smooth(float x) {
     return x * x * (3 - 2 * x);
 }
 
+// A split through street shares one cross-section across the branch.
+const Edge* through(const Graph& graph, Id node) {
+    const auto& arms = graph.nodes[node].incident;
+    if (arms.size() < 3) return nullptr;
+    const auto& main = graph.edges[std::ranges::min(arms, {}, [&](Id id) { return graph.edges[id].kind; })];
+    if (main.kind >= Class::passage) return nullptr;
+    int peers = 0;
+    bool branch = false;
+    for (Id id : arms) {
+        peers += graph.edges[id].kind == main.kind;
+        branch |= graph.edges[id].kind >= Class::local;
+    }
+    return peers == 2 && branch ? &main : nullptr;
+}
+
 // One vote per continuous visit. A hairpin can bring the same street
 // back to a sample at a different elevation.
 void project(const Edge& edge, terrain::Grid grid, float reach, std::span<Projection> map,
@@ -158,24 +173,18 @@ Surface integrate(const terrain::Field& original, const Graph& graph, const terr
     std::vector<Blend> blends(size);
     std::vector<Pavement> pavement(size);
     std::vector<Id> touched;
+    struct Approach {
+        Id index;
+        Vector2 start, end;
+        float fraction, weight, verge;
+    };
+    std::vector<Approach> approaches;
     for (const auto& edge : graph.edges) {
         const float half = edge.design.width / 2;
         const float reach = half + settings.shoulder;
         const Id kind = static_cast<Id>(std::min(edge.kind, Class::passage));
-        // A split through street shares one cross-section across the branch.
-        const auto through = [&](Id at) {
-            const auto& arms = graph.nodes[at].incident;
-            if (arms.size() < 3 || edge.kind >= Class::passage) return false;
-            int peers = 0;
-            bool branch = false;
-            for (Id id : arms) {
-                if (graph.edges[id].kind < edge.kind) return false;
-                peers += graph.edges[id].kind == edge.kind;
-                branch |= graph.edges[id].kind >= Class::local;
-            }
-            return peers == 2 && branch;
-        };
-        const bool start = through(edge.from), end = through(edge.to);
+        const Edge* start = through(graph, edge.from);
+        const Edge* end = through(graph, edge.to);
         // The first level chord marks the end of each straight stair approach.
         const auto ramp = [&](bool reverse) {
             if (edge.kind != Class::stair) return 0.f;
@@ -207,7 +216,8 @@ Surface integrate(const terrain::Field& original, const Graph& graph, const terr
                 finish.grade = hit.grade;
             }
             const float along =
-                std::min(start ? hit.station : blocked, end ? edge.length - hit.station : blocked);
+                std::min(start && start->kind == edge.kind ? hit.station : blocked,
+                         end && end->kind == edge.kind ? edge.length - hit.station : blocked);
             if (along < reach && distance < blend.distance) {
                 blend.distance = distance;
                 blend.receiver = hit.height;
@@ -217,6 +227,21 @@ Surface integrate(const terrain::Field& original, const Graph& graph, const terr
             if (edge.kind == Class::stair) {
                 const float remaining = std::max(low - hit.station, high - (edge.length - hit.station));
                 blend.approach = smooth((remaining + 1) / 6);
+                // Keep the blended mouth and the last metre of easing into the level apron.
+                // Distribute the intervening climb along each parallel track of the path.
+                const bool reverse = hit.station > low;
+                const Edge* road = reverse ? end : start;
+                const float verge = road ? road->design.width / 2 : 0;
+                const float station = reverse ? edge.length - hit.station : hit.station;
+                const float a = verge + .5f, b = (reverse ? high : low) - 1;
+                if (road && station > a && station < b && inset > -1.5f) {
+                    const auto p = edge.line.front().xz, q = edge.line.back().xz;
+                    const auto axis = Vector2Normalize(q - p);
+                    const auto origin = (reverse ? q : p) + Vector2{-axis.y, axis.x} * hit.lateral;
+                    const auto dir = reverse ? Vector2Negate(axis) : axis;
+                    approaches.push_back({index, origin + dir * a, origin + dir * b,
+                                          (station - a) / (b - a), smooth(1 + inset / 1.5f), verge});
+                }
             }
             const float influence = smooth((reach - distance) / settings.shoulder);
             const float scale = 1 + hit.distance2;
@@ -240,6 +265,19 @@ Surface integrate(const terrain::Field& original, const Graph& graph, const terr
             const float limit = settings.routing.max_cut;
             const float change = std::clamp((target - h) * blend.influence, -limit, limit);
             heights[index] = h + change;
+        }
+    }
+    if (!approaches.empty()) {
+        const terrain::Field blended(grid, heights);
+        for (auto [index, a, b, t, weight, verge] : approaches) {
+            const int row = static_cast<int>(index) / (grid.nx + 1);
+            if (static_cast<float>(row) * grid.spacing - grid.half_z() <= land.foot) continue;
+            const float h = original.vertex(static_cast<int>(index) % (grid.nx + 1), row);
+            const float target =
+                std::lerp(blended.sample(a.x, a.y).height, blended.sample(b.x, b.y).height, t);
+            weight *= smooth(blends[index].distance - verge + .6f);
+            const float limit = settings.routing.max_cut;
+            heights[index] = std::clamp(std::lerp(heights[index], target, weight), h - limit, h + limit);
         }
     }
     const int violations = limit_grades(original, graph, heights, land.foot, settings.routing.max_cut);

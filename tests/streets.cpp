@@ -58,6 +58,24 @@ void collector_junctions() {
             }
         }
     }
+    // Sample all the way to the level pad, including both sides of the oblique footway.
+    for (Id id : {105u, 113u}) {
+        const auto& node = district.graph.nodes.at(id);
+        const auto& path = district.graph.edges.at(node.incident.back());
+        check(path.kind == Class::stair && path.from == id, "Stair approach fixture");
+        const auto axis = Vector2Normalize(path.line[1].xz - node.site.xz);
+        for (float lateral : {-.93f, -.465f, 0.f, .465f, .93f}) {
+            const auto start = node.site.xz + Vector2{-axis.y, axis.x} * lateral;
+            float previous = surface.field.ground(start.x, start.y);
+            for (int i = 1; i <= (id == 105 ? 24 : 16); ++i) {
+                const auto p = start + axis * (.5f * static_cast<float>(i));
+                const float y = surface.field.ground(p.x, p.y);
+                const float limit = id == 105 ? .38f : std::abs(lateral) > .75f ? .36f : .35f;
+                check(2 * std::abs(y - previous) < limit, "Steep stair approach");
+                previous = y;
+            }
+        }
+    }
 }
 
 void directions() {
