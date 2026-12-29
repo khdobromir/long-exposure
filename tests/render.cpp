@@ -1,4 +1,5 @@
 #include "scene.hpp"
+#include "vegetation.hpp"
 
 #include <cstdio>
 #include <string_view>
@@ -266,6 +267,22 @@ bool check_coast() {
         UnloadImage(frame);
         return color;
     };
+    const auto* planting = scene.field().plants();
+    if (!planting || planting->plants.empty()) return false;
+    const auto& tree = *std::ranges::max_element(planting->plants, {}, &vegetation::Plant::height);
+    const View bark{{tree.base.x, tree.ground + .6f, tree.base.y + 1}, 0, 0, 25};
+    const auto trunk = sample(bark);
+    const int full = scene.triangles();
+    scene.toggle_plants();
+    if (scene.field().plants() || scene.triangles() >= full || ColorIsEqual(trunk, sample(bark))) return false;
+    scene.toggle_detail();
+    scene.toggle_plants();
+    if (!scene.field().plants() || !ColorIsEqual(trunk, sample(bark))) return false;
+    scene.toggle_detail();
+    scene.toggle_coast();
+    if (scene.field().plants() != planting || scene.triangles() >= full) return false;
+    scene.toggle_coast();
+    if (scene.triangles() != full) return false;
     const View channel{{0, 22, -360}, 0, -65};
     const View island{{-530, 660, -1000}, 0, -89, 28};
     const View sky{{0, 10, -350}, 0, 40};

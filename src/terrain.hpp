@@ -8,6 +8,7 @@
 #include <memory>
 #include <vector>
 
+namespace vegetation { struct Planting; }
 namespace parcels {
 struct Plan;
 }
@@ -58,6 +59,8 @@ public:
     const parcels::Plan* development() const { return plan_.get(); }
     void build(const streets::District& district, Seed seed);
     void show_buildings(bool active) { occupied_ = active; }
+    void show_plants(bool active) { planted_ = active; }
+    const vegetation::Planting* plants() const { return architecture() && planted_ ? planting_.get() : nullptr; }
     const buildings::Layout* architecture() const { return occupied_ ? buildings_.get() : nullptr; }
     std::size_t contact_bytes() const {
         return stair_at_.capacity() + stairs_.capacity() * sizeof(streets::Stairway);
@@ -66,6 +69,8 @@ public:
 private:
     std::shared_ptr<const parcels::Plan> plan_;
     std::shared_ptr<const buildings::Layout> buildings_;
+    std::shared_ptr<const vegetation::Planting> planting_;
+    bool planted_{true};
     bool occupied_{}, coastal_{};
     Grid grid_;
     std::vector<float> heights_;

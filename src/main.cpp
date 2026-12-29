@@ -400,6 +400,10 @@ int main(int argc, char** argv) {
             }
             if (terrain_scene->streets()) {
                 if (terrain_scene->field().development()) {
+                    if (IsKeyPressed(KEY_G) && terrain_scene->field().architecture()) {
+                        terrain_scene->toggle_plants();
+                        observer.resettle(terrain_scene->field());
+                    }
                     if (IsKeyPressed(KEY_H)) terrain_scene->toggle_detail();
                     if (IsKeyPressed(KEY_L)) {
                         display.road = RoadMode::final;

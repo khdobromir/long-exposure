@@ -95,6 +95,10 @@ public:
     bool built_scene() const { return scene_ == Scene::buildings || scene_ == Scene::coast; }
     bool parcel_scene() const { return scene_ == Scene::parcels || built_scene(); }
     void toggle_coast();
+    void toggle_plants();
+    int plant_sections() const {
+        return field().plants() ? static_cast<int>(plants_.size() + (field().coastal() ? woodland_.size() : 0)) : 0;
+    }
     Vector2 lookout() const { return lookout_; }
     Vector2 approaches() const { return approaches_; }
     int landscape_triangles() const { return landscape_triangles_; }
@@ -115,7 +119,7 @@ public:
         return static_cast<int>(comparing_
                                     ? comparison_.size()
                                     : (field().coastal() ? landscape_.size() + water_.size() : 0) +
-                                          meshes_.size() + streets_.size() + steps_.size() + sites_.size() +
+                                          static_cast<std::size_t>(plant_sections()) + meshes_.size() + streets_.size() + steps_.size() + sites_.size() +
                                           (preview() ? proxies_.size()
                                            : field().architecture()
                                                ? boundaries_.size() + hardware_.size() + wires_.size() +
@@ -125,7 +129,7 @@ public:
     [[nodiscard]] int triangles() const {
         return comparing_
                    ? 2 * field().grid().nx * field().grid().nz
-                   : triangles_ + (field().coastal() ? landscape_triangles_ + water_triangles() : 0) +
+                   : triangles_ + (field().plants() ? plant_triangles_ + (field().coastal() ? woodland_triangles_ : 0) : 0) + (field().coastal() ? landscape_triangles_ + water_triangles() : 0) +
                          (preview()                ? proxy_triangles_
                           : field().architecture() ? (detailed_ ? building_triangles_ : massing_triangles_)
                                                    : 0);
@@ -151,6 +155,10 @@ private:
     bool detailed_{true};
     int building_eye_{-1}, building_coast_{-1}, massing_triangles_{};
     std::vector<Part> massing_, boundaries_;
+    Material foliage_{};
+    bool bare_{};
+    int planted_{-1}, foliage_eye_{-1}, foliage_coast_{-1}, plant_triangles_{}, woodland_triangles_{};
+    std::vector<Part> plants_, woodland_;
     Material wire_{};
     int wire_eye_{-1}, wire_coast_{-1}, viewport_{-1};
     std::vector<Part> hardware_, wires_;

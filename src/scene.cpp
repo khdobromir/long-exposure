@@ -1,5 +1,6 @@
 #include "scene.hpp"
 #include "region.hpp"
+#include "vegetation.hpp"
 
 #include <rlgl.h>
 #include <raymath.h>
@@ -125,7 +126,21 @@ TerrainScene::TerrainScene(Scene scene) : material_(LoadMaterialDefault()), scen
     range_ = GetShaderLocation(material_.shader, "elevations");
     coastal_ = GetShaderLocation(material_.shader, "coastal");
     crossings_ = GetShaderLocation(material_.shader, "crossings");
+    planted_ = GetShaderLocation(material_.shader, "planted");
     if (built_scene()) {
+        auto leaves = vegetation::leaves();
+        foliage_ = LoadMaterialDefault();
+        foliage_.shader = load_shader("vegetation.frag", "terrain.vert");
+        if (!IsShaderValid(foliage_.shader) || foliage_.shader.id == rlGetShaderIdDefault()) return;
+        auto& mask = foliage_.maps[MATERIAL_MAP_DIFFUSE].texture;
+        mask = LoadTextureFromImage({leaves.data(), vegetation::resolution, vegetation::resolution, 1,
+                                     PIXELFORMAT_UNCOMPRESSED_R8G8B8A8});
+        if (!IsTextureValid(mask)) return;
+        GenTextureMipmaps(&mask);
+        SetTextureFilter(mask, TEXTURE_FILTER_TRILINEAR);
+        SetTextureWrap(mask, TEXTURE_WRAP_CLAMP);
+        foliage_eye_ = GetShaderLocation(foliage_.shader, "eye");
+        foliage_coast_ = GetShaderLocation(foliage_.shader, "coastal");
         architecture_ = LoadMaterialDefault();
         architecture_.shader = load_shader("architecture.frag", "terrain.vert");
         const auto shader = architecture_.shader;
@@ -154,6 +169,7 @@ TerrainScene::TerrainScene(Scene scene) : material_(LoadMaterialDefault()), scen
 }
 
 TerrainScene::~TerrainScene() {
+    if (foliage_.maps) UnloadMaterial(foliage_);
     if (wire_.maps) UnloadMaterial(wire_);
     if (architecture_.maps) UnloadMaterial(architecture_);
     if (sea_.maps) UnloadMaterial(sea_);
@@ -248,6 +264,12 @@ void TerrainScene::toggle_coast() {
     field_->show_coast(!district_only_);
 }
 
+void TerrainScene::toggle_plants() {
+    if (!field().architecture()) return;
+    bare_ = !bare_;
+    field_->show_plants(!bare_);
+}
+
 void TerrainScene::toggle_preview() {
     if (!field().development()) return;
     preview_ = !preview_;
@@ -279,7 +301,8 @@ bool TerrainScene::rebuild(terrain::Seed seed) try {
     if (eye_ < 0 || mode_ < 0 || contours_ < 0 || range_ < 0 || road_mode_ < 0 || parcel_mode_ < 0)
         return false;
     if (built_scene() &&
-        (building_eye_ < 0 || building_coast_ < 0 || wire_eye_ < 0 || wire_coast_ < 0 || viewport_ < 0))
+        (building_eye_ < 0 || building_coast_ < 0 || wire_eye_ < 0 || wire_coast_ < 0 || viewport_ < 0 ||
+         planted_ < 0 || foliage_eye_ < 0 || foliage_coast_ < 0))
         return false;
     if (scene_ == Scene::coast && (coastal_ < 0 || crossings_ < 0 || sea_eye_ < 0 || time_ < 0 ||
                                    sky_forward_ < 0 || sky_right_ < 0 || sky_up_ < 0))
@@ -355,6 +378,14 @@ bool TerrainScene::rebuild(terrain::Seed seed) try {
         next.show_coast(!district_only_);
         timing.regional = (GetTime() - begin) * 1000;
     }
+    std::vector<buildings::Batch> local_plants, forest;
+    std::vector<unsigned char> shade;
+    if (auto* planting = next.plants()) {
+        local_plants = vegetation::mesh(planting->plants);
+        shade = vegetation::shade(planting->plants, next.grid());
+        forest = vegetation::woodland(region.land, seed);
+    }
+    next.show_plants(!bare_);
     next.show_buildings(!preview_ && !plots_only_);
     std::vector<Part> landscape(region.land.empty() ? 0 : region.land.size() + 1),
         water(region.land.empty() ? 0 : 1);
@@ -409,6 +440,10 @@ bool TerrainScene::rebuild(terrain::Seed seed) try {
             return false;
         for (const auto& part : landscape) regional += part.mesh.triangleCount;
     }
+    std::vector<Part> plants(local_plants.size()), woodland(forest.size());
+    int plant_triangles = 0, woodland_triangles = 0;
+    if (!upload_buildings(local_plants, plants, plant_triangles) ||
+        !upload_buildings(forest, woodland, woodland_triangles)) return false;
     const int components = network ? (local ? local->graph : network->graph).components() : 0;
     if (comparing_ && !upload_original(*original, comparison)) return false;
     if (parcel_scene()) {
@@ -419,12 +454,30 @@ bool TerrainScene::rebuild(terrain::Seed seed) try {
             if (!IsTextureValid(mask)) return false;
             SetTextureFilter(mask, TEXTURE_FILTER_BILINEAR);
         }
+        Texture2D contact{};
+        if (!shade.empty()) {
+            contact = LoadTextureFromImage({shade.data(), next.grid().nx, next.grid().nz, 1,
+                                            PIXELFORMAT_UNCOMPRESSED_GRAYSCALE});
+            if (!IsTextureValid(contact)) {
+                UnloadTexture(mask);
+                return false;
+            }
+            SetTextureFilter(contact, TEXTURE_FILTER_BILINEAR);
+            SetTextureWrap(contact, TEXTURE_WRAP_CLAMP);
+        }
+        auto& previous = material_.maps[MATERIAL_MAP_SPECULAR].texture;
+        if (previous.id) UnloadTexture(previous);
+        previous = contact;
         auto& current = material_.maps[MATERIAL_MAP_DIFFUSE].texture;
         if (current.id != rlGetTextureIdDefault()) UnloadTexture(current);
         current = mask;
     }
     timing.upload = (GetTime() - upload) * 1000;
     // Commit only a complete replacement. Local parts release the previous VAOs.
+    plants_.swap(plants);
+    woodland_.swap(woodland);
+    plant_triangles_ = plant_triangles;
+    woodland_triangles_ = woodland_triangles;
     landscape_.swap(landscape);
     water_.swap(water);
     approaches_ = region.approaches;
@@ -684,6 +737,8 @@ void TerrainScene::draw(const View& view, TerrainDisplay display) const {
     const int mode = earthwork ? 4 : static_cast<int>(display.mode), contours = display.contours;
     const Vector2 range{field().minimum(), field().maximum()};
     SetShaderValue(material_.shader, eye_, &view.position, SHADER_UNIFORM_VEC3);
+    const int planted = field().plants() != nullptr;
+    SetShaderValue(material_.shader, planted_, &planted, SHADER_UNIFORM_INT);
     SetShaderValue(material_.shader, coastal_, &coast, SHADER_UNIFORM_INT);
     if (coast) SetShaderValue(material_.shader, crossings_, &approaches_, SHADER_UNIFORM_VEC2);
     SetShaderValue(material_.shader, mode_, &mode, SHADER_UNIFORM_INT);
@@ -735,6 +790,16 @@ void TerrainScene::draw(const View& view, TerrainDisplay display) const {
         SetShaderValue(sea_.shader, sea_eye_, &view.position, SHADER_UNIFORM_VEC3);
         SetShaderValue(sea_.shader, time_, &display.water_seconds, SHADER_UNIFORM_FLOAT);
         DrawMesh(water_.front().mesh, sea_, MatrixIdentity());
+    }
+    if (planted) {
+        SetShaderValue(foliage_.shader, foliage_eye_, &view.position, SHADER_UNIFORM_VEC3);
+        SetShaderValue(foliage_.shader, foliage_coast_, &coast, SHADER_UNIFORM_INT);
+        rlDrawRenderBatchActive();
+        rlDisableBackfaceCulling();
+        for (auto& part : plants_) DrawMesh(part.mesh, foliage_, MatrixIdentity());
+        if (coast)
+            for (auto& part : woodland_) DrawMesh(part.mesh, foliage_, MatrixIdentity());
+        rlEnableBackfaceCulling();
     }
     // Coverage blends over the complete opaque scene, including the distant shore.
     if (field().architecture()) {

@@ -124,6 +124,12 @@ float isoline(float interval, float width, float footprint) {
 
 uniform int parcelMode;
 uniform sampler2D texture0;
+uniform sampler2D texture1;
+uniform bool planted;
+
+float shelter() {
+    return texture(texture1,position.xz/vec2(textureSize(texture0,0))+.5).r;
+}
 
 vec3 land(vec3 color) {
     vec2 uv = position.xz / vec2(textureSize(texture0, 0)) + 0.5;
@@ -241,6 +247,18 @@ vec3 hillside(vec3 n) {
     base = mix(base,vec3(0.48,0.48,0.4),rocky);
     if(p.y < -558.0 && position.y > 2.8 && position.y < 3.6 && n.y>0.99)
         base = vec3(0.61,0.60,0.54);
+    if (planted && roadMode == -3) {
+        float canopy = variation(axis*.36+vec2(fold,mottling));
+        float light = smoothstep(.2,.8,canopy+.38*(grain-.5));
+        base *= 1.0 + woods*(1.0-rocky)*(.48*light-.21)*(1.0-smoothstep(3.,10.,footprint));
+    }
+    if (planted && roadMode != -3) {
+        float shade = shelter();
+        float grass = variation(axis*1.6)*.6 + variation(p*5.2)*.4;
+        grass = mix(grass,.5,smoothstep(.15,.8,footprint));
+        base *= .77 + .36*grass + .08*grain;
+        base = mix(base,vec3(.11,.19,.075),shade*.83);
+    }
     return air(base * (vec3(0.36,0.44,0.58) + sun * vec3(1.12,1.01,0.74)));
 }
 
@@ -254,6 +272,8 @@ void main() {
         vec3 color = development(n);
         if (roadMode == 42 && parcelMode == 0 && mode == 0 && n.y > 0.9)
             color *= texture(texture0, position.xz / vec2(textureSize(texture0, 0)) + 0.5).a;
+        if (planted && mode == 0 && parcelMode == 0 && n.y > .9)
+            color *= 1.0 - .41*shelter();
         finalColor = vec4(color,1.0);
         return;
     }
@@ -278,7 +298,7 @@ void main() {
     if (mode == 0) {
         vec3 base = mix(vec3(0.44, 0.54, 0.52), vec3(0.63, 0.68, 0.57), height);
         vec3 light = vec3(0.34, 0.43, 0.54) + sun * vec3(1.10, 0.99, 0.84);
-        color = coastal ? hillside(n) : air(base * light);
+        color = (coastal || planted) ? hillside(n) : air(base * light);
     } else if (mode == 1) {
         color = mix(vec3(0.12, 0.28, 0.47), vec3(0.33, 0.72, 0.64), smoothstep(0.0, 0.53, height));
         color = mix(color, vec3(1.0, 0.85, 0.56), smoothstep(0.48, 1.0, height));

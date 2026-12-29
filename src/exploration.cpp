@@ -2,6 +2,7 @@
 #include "terrain.hpp"
 #include "waterfront.hpp"
 #include "buildings.hpp"
+#include "vegetation.hpp"
 
 #include <raymath.h>
 
@@ -80,10 +81,29 @@ bool repel(Vector2& p, const parcels::Site& site, buildings::Rect rect) {
 }
 
 // Resolve an entire sloping guard as one solid so individual posts cannot catch a slide.
-bool boundaries(const parcels::Plan& plan, const buildings::Layout& layout, Vector2& pos,
+bool boundaries(const terrain::Field& field, Vector2& pos,
                 float* altitude = nullptr, bool lift = false) {
+    const auto& plan = *field.development();
+    const auto& layout = *field.architecture();
     bool changed = false;
     if (plan.map.grid.contains(pos.x, pos.y)) {
+        const auto bin = static_cast<roads::Id>(plan.bin(pos));
+        if (const auto* grove = field.plants()) {
+            for (auto id : grove->bins[bin]) {
+                const auto& tree = grove->plants[id];
+                const float distance = Vector2Distance(pos, tree.base);
+                const float reach = tree.radius() + tuning::radius;
+                if (distance >= reach - .00001f) continue;
+                if (altitude) {
+                    const float top = tree.ground + tree.trunk_height() + tuning::radius;
+                    if (lift) *altitude = std::max(*altitude, top);
+                    if (*altitude >= top - .00002f) continue;
+                }
+                const auto normal = distance > .00001f ? (pos - tree.base) / distance : Vector2{1, 0};
+                pos += normal * (reach - distance);
+                changed = true;
+            }
+        }
         const auto& network = layout.utilities;
         for (auto id : network.bins[static_cast<roads::Id>(plan.bin(pos))]) {
             const auto& support = network.supports[id];
@@ -130,7 +150,7 @@ void slide(Vector3& p, Vector3 delta, const terrain::Field& field) {
     for (int k = 0; k < steps; ++k) {
         auto next = pos + step;
         for (int pass = 0; pass < 4; ++pass) {
-            bool changed = layout && boundaries(plan, *layout, next);
+            bool changed = layout && boundaries(field, next);
             for (auto id : plan.near(next)) {
                 const auto& site = plan.sites[id];
                 if (layout && !layout->lots[id].view_gap) changed |= repel(next, site, layout->lots[id].base);
@@ -204,7 +224,7 @@ void fly_district(Vector3& p, Vector3 delta, const terrain::Field& field) {
         auto next = Vector2{p.x + step.x, p.z + step.z};
         if (step.x != 0 || step.z != 0) {
             for (int pass = 0; pass < 4; pass++) {
-                bool blocked = boundaries(plan, *field.architecture(), next, &p.y);
+                bool blocked = boundaries(field, next, &p.y);
                 for (auto id : plan.near(next)) {
                     const auto& s = plan.sites[id];
                     buildings[id].solids([&](buildings::Rect q, float low, float high) {
@@ -219,7 +239,7 @@ void fly_district(Vector3& p, Vector3 delta, const terrain::Field& field) {
         const float previous = p.y;
         p = {next.x, p.y + step.y, next.y};
         settle(p, true, field);
-        boundaries(plan, *field.architecture(), next, &p.y, true);
+        boundaries(field, next, &p.y, true);
         for (auto id : plan.near(next)) {
             const auto& s = plan.sites[id];
             const auto local = s.local(next);

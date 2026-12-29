@@ -60,7 +60,8 @@ endfunction()
 add_library(geography STATIC src/terrain.cpp src/coast.cpp src/region.cpp src/terrain_mesh.cpp
     src/routing.cpp src/road_geometry.cpp src/roads.cpp src/road_surface.cpp src/streets.cpp src/stairs.cpp
     src/land.cpp src/parcels.cpp src/terraces.cpp src/parcel_mesh.cpp src/buildings.cpp src/building_mesh.cpp
-    src/facades.cpp src/boundaries.cpp src/infrastructure.cpp src/utility_mesh.cpp)
+    src/facades.cpp src/boundaries.cpp src/infrastructure.cpp src/utility_mesh.cpp
+    src/plant_mesh.cpp src/vegetation.cpp)
 le_defaults(geography)
 target_link_libraries(geography PUBLIC raylib)
 set(scene_sources src/scene.cpp src/exploration.cpp src/district.cpp)
@@ -68,7 +69,7 @@ le_executable(long-exposure src/main.cpp ${scene_sources})
 target_link_libraries(long-exposure PRIVATE geography)
 
 # Ninja reruns configuration when a shader changes, even without relinking.
-foreach(shader IN ITEMS reference.vert reference.frag district.frag terrain.vert water.frag sky.vert sky.frag wire.vert wire.frag)
+foreach(shader IN ITEMS reference.vert reference.frag district.frag terrain.vert water.frag sky.vert sky.frag wire.vert wire.frag vegetation.frag)
     configure_file(assets/shaders/${shader} assets/shaders/${shader} COPYONLY)
 endforeach()
 
@@ -124,9 +125,14 @@ if(BUILD_TESTING)
     le_executable(coast-test tests/coast.cpp src/exploration.cpp)
     target_link_libraries(coast-test PRIVATE geography)
     add_test(NAME coast COMMAND coast-test)
+    le_executable(vegetation-test tests/vegetation.cpp src/exploration.cpp)
+    target_link_libraries(vegetation-test PRIVATE geography)
+    add_test(NAME vegetation COMMAND vegetation-test)
     le_executable(buildings-test tests/buildings.cpp src/exploration.cpp)
     target_link_libraries(buildings-test PRIVATE geography)
     add_test(NAME buildings COMMAND buildings-test)
+    le_executable(vegetation-metrics EXCLUDE_FROM_ALL tests/vegetation_metrics.cpp)
+    target_link_libraries(vegetation-metrics PRIVATE geography)
     le_executable(coast-metrics EXCLUDE_FROM_ALL tests/coast_metrics.cpp src/exploration.cpp)
     target_link_libraries(coast-metrics PRIVATE geography)
     le_executable(building-metrics EXCLUDE_FROM_ALL tests/building_metrics.cpp src/exploration.cpp)

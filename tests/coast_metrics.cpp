@@ -1,3 +1,4 @@
+#include "vegetation_checks.hpp"
 #include "building_checks.hpp"
 #include "coast_checks.hpp"
 #include "survey.hpp"
@@ -24,7 +25,8 @@ Openings openings(const terrain::Field& field, const std::vector<Shell>& shells,
             for (auto& t : shell.triangles)
                 if (GetRayCollisionTriangle(ray, t.a, t.b, t.c).hit) return false;
         }
-        return true;
+        auto distance = Vector3Length(d);
+        return !planting_hit(field, ray, distance);
     };
     Openings count;
     for (float x = -200; x <= 200; x += 10) {

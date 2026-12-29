@@ -1,3 +1,4 @@
+#include "vegetation_checks.hpp"
 #include "building_checks.hpp"
 #include "survey.hpp"
 
@@ -58,6 +59,10 @@ ViewCount visibility(const terrain::Field& field, const std::vector<Shell>& shel
                     roof = tri.roof ? i : roads::missing;
                     clear = false;
                 }
+            }
+            if (planting_hit(field, ray, distance)) {
+                roof = roads::missing;
+                clear = false;
             }
             if (compare && distance < 15 && terrace) ++count.near;
             return std::pair{clear, roof};
