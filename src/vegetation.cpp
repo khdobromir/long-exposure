@@ -274,7 +274,7 @@ struct Planner {
             const auto& w = town.boundaries[id];
             const float d = distance_squared(p.base, w.a, w.b);
             if (d < squared(foot + w.half)) return false;
-            if (d < squared(p.spread + w.half) &&
+            if (d < squared(p.spread + w.half + (w.mailbox ? .15f : 0.f)) &&
                 p.ground + (p.tree() ? .20f * p.height : 0) < std::max(w.low, w.high) + w.height &&
                 top > std::min(w.low, w.high))
                 return false;
@@ -371,13 +371,14 @@ struct Planner {
                 if (!tree && old)
                     tree = fit(offer(label + 16 + k, s.at(x, s.rear(x) - 1.12f), kind, h, h * .29f), i);
                 const bool clipped = b.variation(620 + k) < (old ? .56f : .38f);
+                const float trim = b.variation(660 + k);
                 for (unsigned n = 0; n < 5; ++n) {
-                    const float offset = .88f + .58f * static_cast<float>(n);
+                    const float offset = .88f + (.53f + .14f * trim) * static_cast<float>(n);
                     const auto p = s.at((k ? -side : side) * (s.width * .5f - offset), 1.09f);
                     if ((!clipped && n > 1) || offset > s.width * .48f) break;
                     const float v = b.variation(631 + n + 5 * k);
                     fit(offer(label + 4 + k * 5 + n, p, clipped ? Kind::hedge : Kind::shrub,
-                              clipped ? 1.32f + .26f * v : .83f + .64f * v, .36f + .09f * v),
+                              clipped ? .88f + .46f * trim + .23f * v : .83f + .64f * v, .36f + .09f * v),
                         i);
                 }
                 if (b.variation(646 + k) < .81f) {
@@ -388,7 +389,7 @@ struct Planner {
                         const float h2 = .64f + .85f * b.variation(655 + j + k);
                         if (j == 0 && !tree && old) tree = fit(offer(label + 24 + k, p, kind, h, .74f), i);
                         fit(offer(label + 18 + 3 * k + j, p, clipped ? Kind::hedge : Kind::shrub,
-                                  clipped ? 1.28f + .14f * h2 : h2, .56f),
+                                  clipped ? .78f + .32f * b.variation(662 + k) + .25f * h2 : h2, .56f),
                             i);
                     }
                 }
@@ -519,6 +520,30 @@ struct Planner {
                 }
         }
     }
+    // Low broken drifts in the clearings above the houses. Run this
+    // last so ground cover never displaces a tree or an entrance plant.
+    void clearings() {
+        const auto hill = terrain::coast.terraces.front();
+        const float reach = hill.radius + 22;
+        unsigned label = 0x60000000u;
+        for (float z = -reach; z < reach; z += 2.2f)
+            for (float x = -reach; x < reach; x += 2.2f) {
+                const auto cell = hill.center + Vector2{x, z};
+                label += 8;
+                if (x * x + z * z > reach * reach || x * x + z * z < 16) continue;
+                const float cover = terrain::noise(seed + 810, cell.x / 7, cell.y / 8);
+                if (variation(seed + 811, cell) > .70f + .48f * cover) continue;
+                for (unsigned j = 0; j < 6; ++j) {
+                    const auto p = cell + Vector2{variation(seed + 812 + j, cell) - .5f,
+                                                  variation(seed + 818 + j, cell) - .5f} * 2.6f;
+                    const float h = .17f + .34f * variation(seed + 825, p);
+                    const bool bush = j < 2 && cover > -.32f;
+                    if (bush && fit(offer(label + j, p, Kind::shrub, h + .19f, .65f))) continue;
+                    if (!fit(offer(label + j, p, Kind::herb, .76f * h, .32f)) && cover > -.3f)
+                        fit(offer(label + j, p, Kind::herb, .08f + .18f * h, .14f));
+                }
+            }
+    }
     void verges(const roads::Graph& graph) {
         for (Id e = 0; e < graph.edges.size(); ++e) {
             const auto& road = graph.edges[e];
@@ -552,6 +577,7 @@ Planting place(const terrain::Field& field, const streets::District& district, S
     planner.rim();
     planner.slopes();
     planner.verges(district.graph);
+    planner.clearings();
     return std::move(planner.result);
 }
 } // namespace vegetation

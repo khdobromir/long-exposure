@@ -371,13 +371,15 @@ std::vector<buildings::Batch> woodland(std::span<const terrain::Section> land, t
                 continue;
             const auto q = Vector2{p.x, p.z};
             const float chance = streets::variation(seed + 412, q);
-            const float density = d < 600 ? .12f : d <= 1500 ? .27f : .15f;
+            const float fringe = std::clamp((355 - d) / 145, 0.f, 1.f);
+            const float density = d < 600 ? .12f + .09f * fringe : d <= 1500 ? .27f : .15f;
             if (chance > std::min(.38f, density + .17f)) continue;
             const float cover = terrain::noise(seed + 215, p.x * .018f, p.z * .018f);
             if (chance > density + cover * .17f) continue;
             Sequence seq{seed ^ static_cast<unsigned>(i) * 417173u};
             const auto c = tint(Color{52, 95, 52, 1}, 1 + .26f * cover + seq.range(-.17f, .16f));
-            const float w = seq.range(4, 8) * (d > 600 ? 1.3f : 1.f), h = seq.range(4.7f, 9.f);
+            const float w = seq.range(4, 8) * (d > 600 ? 1.3f : 1.f - .39f * fringe);
+            const float h = seq.range(4.7f, 9.f);
             const auto dir = axis(seq.next() * PI);
             for (auto side : {dir, Vector3CrossProduct(dir, up)}) {
                 result.spray(p, side * w, up * h, up * h * .24f + Vector3CrossProduct(side, up) * (w * .26f),
