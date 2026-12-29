@@ -13,3 +13,5 @@ freehand-*.md
 freehand-*.html
 freehand-*.json
 freehand-*.jsonl
+
+/tools/audio/__pycache__/
