@@ -52,6 +52,56 @@ void motion(terrain::Field& field, const parcels::Site& s, const buildings::Buil
               (p.x <= q.left - .299f || p.x >= q.right + .299f || p.y <= z + .001f || p.y >= q.back + .299f),
           "restore walking pose");
 }
+void passages(const terrain::Field& field, const roads::Graph& graph) {
+    // Follow every shortcut in both directions. The new garden edges
+    // should enclose parts of the walk while keeping the shoulders usable.
+    int enclosed = 0;
+    for (const auto& edge : graph.edges) {
+        if (edge.kind != roads::Class::passage) continue;
+        const auto start = edge.line.front().xz, end = edge.line.back().xz;
+        const auto axis = Vector2Normalize(end - start);
+        const auto normal = Vector2{-axis.y, axis.x};
+        const auto distance = Vector2Distance(start, end);
+        for (const auto& wall : field.architecture()->boundaries) {
+            const auto delta = (wall.a + wall.b) * .5f - start;
+            const auto station = Vector2DotProduct(delta, axis);
+            if (station < 3 || station > distance - 3) continue;
+            const float gap = std::abs(Vector2DotProduct(delta, normal)) - wall.half;
+            check(gap >= edge.design.width / 2, "boundary inside passage");
+            if (gap < edge.design.width / 2 + .25f) ++enclosed;
+        }
+        const float yaw = std::atan2(axis.x, -axis.y) * RAD2DEG;
+        for (float side : {-.5f, .5f}) {
+            const auto p = start + normal * side;
+            Observer observer(field, {{p.x, 0, p.y}, yaw});
+            for (bool out : {true, false}) {
+                for (int i = 1; .1f * tuning::precision * static_cast<float>(i) <= distance; ++i)
+                    observer.update({.forward = out, .back = !out, .precise = true}, .1f, true, {}, &field);
+                const auto eye = observer.view().position;
+                const auto target = (out ? end : start) + normal * side;
+                check(Vector2Distance({eye.x, eye.z}, target) < .06f, "open two-way passage");
+            }
+        }
+    }
+    check(enclosed > 0, "missing garden edges");
+
+    // Include shallow gate fittings in a mesh check against the sliding disc.
+    for (const auto& wall : field.architecture()->boundaries) {
+        if (!wall.mailbox) continue;
+        buildings::Layout sample;
+        sample.boundaries.push_back(wall);
+        const auto parts = buildings::build_boundaries(sample);
+        const auto& xyz = parts.front().surface.positions;
+        const auto axis = Vector2Normalize(wall.b - wall.a);
+        for (std::size_t i = 0; i < xyz.size(); i += 3) {
+            const auto d = Vector2{xyz[i], xyz[i + 2]} - wall.a;
+            check(std::abs(d.x * axis.y - d.y * axis.x) < wall.half + tuning::radius &&
+                      xyz[i + 1] <= wall.low + wall.height + .001f,
+                  "gate fittings exceed boundary clearance");
+        }
+    }
+}
+
 void stairs(terrain::Field& field, const streets::Stairway& stair) {
     auto p = stair.at(-1);
     const auto yaw = std::atan2(stair.axis.x, -stair.axis.y) * RAD2DEG;
@@ -213,6 +263,7 @@ int main() {
               sites.size() == 273 && layout.gaps == 5,
           "building count");
     utilities(field, repeat);
+    passages(field, district.graph);
     survey::BuildingAudit audit;
     bool moved = false, lifted = false;
     std::array<int, 4> roofs{};

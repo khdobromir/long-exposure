@@ -95,6 +95,7 @@ struct Boundary {
     float low, high, height, half;
     Finish finish;
     Color color;
+    int mailbox{}; // Outward side of a gate wall, zero when absent.
 };
 
 struct Layout {

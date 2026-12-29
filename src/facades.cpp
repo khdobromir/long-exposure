@@ -142,6 +142,16 @@ struct Wall {
         const float x = sliding || b.business() ? (l + r) * .5f + .09f : r - .16f;
         if (!closed)
             box(x - .017f, x + .017f, .82f, 1.34f, -.109f, modern ? zinc : brass, Finish::plain, -.19f);
+        // A short split curtain hangs inside the reveal, below the shop hood.
+        if (b.family == Family::shop && !closed && b.variation(90) < .64f) {
+            box(l, r, h - .073f, h - .044f, -.06f, walnut, Finish::plain, -.089f);
+            const float length = .32f + .16f * b.variation(91);
+            for (int i = 0; i < 3; ++i) {
+                const float a = l + (r - l) * static_cast<float>(i) / 3;
+                panel(a + .022f, a + (r - l) / 3 - .022f, h - length, h - .056f, -.054f,
+                      style.dark ? style.accent : charcoal, i == 1 ? style.emblem : Finish::plain);
+            }
+        }
         if (!b.business() && !sliding && b.variation(58) < .65f)
             box(l + .15f, l + .445f, .714f, .782f, -.128f, style.dark ? zinc : charcoal, Finish::metal,
                 -.19f);

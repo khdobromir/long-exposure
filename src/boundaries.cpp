@@ -50,7 +50,7 @@ struct Streetscape {
         return true;
     }
 
-    void yard(const Site& s, Building& b, float width) const {
+    void yard(const Site& s, Building& b, const roads::Edge& street) const {
         if (b.view_gap) return;
         for (auto view : views) {
             // Omit an optional projection if it cuts the water band beside a stair.
@@ -74,7 +74,8 @@ struct Streetscape {
         const auto front = Site::strip + .12f;
         const auto gate = s.gate;
         const bool framed = !s.vehicle && (s.landing || old || b.variation(71) < .64f);
-        const float h = (s.landing ? .84f : modern ? .47f : .63f) + .43f * b.variation(72);
+        const bool close = !s.vehicle && (old || b.family == Family::hillside);
+        const float h = (s.landing ? .84f : close ? 1.06f : modern ? .47f : .63f) + .43f * b.variation(72);
         for (int side : {-1, 1}) {
             const float sign = static_cast<float>(side);
             const auto salt = side > 0 ? 76u : 80u;
@@ -101,6 +102,9 @@ struct Streetscape {
             const float height = guard ? .94f : std::min(slats ? h + .24f : h, clearance - .12f);
             add({a, corner, s.level, s.level, height, .09f, guard ? Finish::metal : finish,
                  guard ? iron : tint});
+            if (framed && !guard && length > .67f && height > 1.02f &&
+                sign == (b.variation(91) < .5f ? -1 : 1) && b.variation(92) < .72f)
+                layout.boundaries.back().mailbox = -side;
             if (framed) {
                 const auto post = s.at(opening, front);
                 add({post, a, s.level, s.level, std::max(height + .12f, 1.18f), .11f,
@@ -123,9 +127,9 @@ struct Streetscape {
                      : s.peak > .7f ? granite
                                     : sand});
             }
-            if (!s.landing) continue;
-            // Small returns flank the surveyed opening from the landing to the private steps.
-            const float outside = width / 2 + guard_offset + guard_half;
+            if (!s.landing && street.kind != roads::Class::passage) continue;
+            // Turn the wall in beside the path to meet the private steps.
+            const float outside = street.design.width / 2 + (s.landing ? guard_offset + guard_half : .35f);
             const auto outer = s.at(opening + .1f * sign, outside - s.clearance);
             const auto inner = s.at(opening + .1f * sign, Site::strip);
             const float low = field.ground(outer.x, outer.y), high = field.sample(inner.x, inner.y).height;
@@ -135,15 +139,104 @@ struct Streetscape {
         }
     }
 
-    bool at_gate(Vector2 p) const {
+    bool at_gate(Vector2 p, float margin = .95f) const {
         for (auto index : plan.near(p)) {
             const auto& s = plan.sites[index];
             const auto q = s.local(p);
             if (q.y < Site::strip && q.y >= -s.clearance - .4f &&
-                std::abs(q.x - s.gate.x) <= s.gate.width / 2 + .95f)
+                std::abs(q.x - s.gate.x) <= s.gate.width / 2 + margin)
                 return true;
         }
         return false;
+    }
+
+    // The passages are straight shortcuts. Follow occupied frontage, even
+    // when the house addresses a different street around the corner.
+    Id garden(Vector2 p, Vector2 inward) const {
+        if (at_gate(p, .43f)) return roads::missing;
+        for (float reach : {1.8f, 3.8f}) {
+            const auto probe = p + inward * reach;
+            for (auto id : plan.near(probe)) {
+                const auto& s = plan.sites[id];
+                const auto q = s.local(probe);
+                if (std::abs(q.x) > s.width / 2 || q.y < 0 || q.y > s.rear(q.x)) continue;
+                if (layout.lots[id].view_gap || (layout.lots[id].business() && q.y < 3))
+                    return roads::missing;
+                return id;
+            }
+        }
+        return roads::missing;
+    }
+
+    void passage(const roads::Graph& graph, const roads::Edge& edge) const {
+        const auto start = edge.line.front().xz, end = edge.line.back().xz;
+        const float run = Vector2Distance(start, end);
+        const auto axis = (end - start) / run;
+        const auto mouth = [&](Id node) {
+            float clear = 2;
+            for (auto i : graph.nodes[node].incident)
+                clear = std::max(clear, graph.edges[i].design.width * .5f + 1.55f);
+            return clear;
+        };
+        const float begin = mouth(edge.from), stop = run - mouth(edge.to);
+        for (float side : {-1.f, 1.f}) {
+            const auto inward = Vector2{-axis.y, axis.x} * side;
+            const auto origin = start + inward * (edge.design.width / 2 + .23f);
+            const auto at = [&](float t) { return origin + axis * t; };
+            const auto owner = [&](Vector2 p) {
+                const Vector2 margin{2.4f, 2.4f};
+                bool blocked = false;
+                plan.visit({p - margin, p + margin, p, p}, [&](Id bin) {
+                    for (auto id : layout.utilities.bins[bin]) {
+                        const auto& support = layout.utilities.supports[id];
+                        const float gap = support.kind == infrastructure::Kind::mirror ? 2.4f : 1.f;
+                        if (Vector2DistanceSqr(p, support.base) < gap * gap) blocked = true;
+                    }
+                });
+                return blocked ? roads::missing : garden(p, inward);
+            };
+            // Split where the grade changes, keeping the footing embedded.
+            constexpr float step = .32f;
+            for (float t = begin; t < stop;) {
+                const auto a = at(t);
+                const auto id = owner(a);
+                if (id == roads::missing) {
+                    t += step;
+                    continue;
+                }
+                const auto& b = layout.lots[id];
+                const float low = field.sample(a.x, a.y).height;
+                auto last = a;
+                float high = low;
+                while (t + step < stop) {
+                    const auto p = at(t + step);
+                    if (owner(p) != id) break;
+                    const float y = field.sample(p.x, p.y).height;
+                    if (std::abs(y - low) > .42f || Vector2DistanceSqr(p, a) > 16) break;
+                    last = p;
+                    high = y;
+                    t += step;
+                }
+                if (Vector2DistanceSqr(a, last) < .36f) {
+                    t += step;
+                    continue;
+                }
+                const bool old = b.family == Family::old_house || b.family == Family::hillside;
+                const float v = b.variation(88);
+                float h = (old ? 1.16f : .76f) + .47f * v;
+                for (auto view : views)
+                    for (auto p : {a, last, (a + last) / 2}) {
+                        const float water = view.water(p);
+                        if (water > std::min(low, high) - .2f)
+                            h = std::min(h, water - std::max(low, high) - .18f);
+                    }
+                if (h < .38f) continue;
+                const auto finish = !old ? Finish::blockwork : v > .75f ? Finish::screen
+                                            : v > .43f ? Finish::rendered : Finish::masonry;
+                const auto tint = !old ? sand : v > .75f ? cedar : v > .43f ? lime : granite;
+                add({a, last, low, high, h, .095f, finish, tint});
+            }
+        }
     }
 
     void flights(const streets::Stairway& stair, terrain::Seed seed) const {
@@ -157,9 +250,17 @@ struct Streetscape {
                 const auto p = stair.at((a + b) / 2, sign * (w + 1.6f));
                 const float bank = field.sample(p.x, p.y).height - stair.height((a + b) / 2);
                 const float v = streets::variation(seed + 83, point(a));
-                const bool guard = bank < -.23f || (side > 0 && bank < .25f && v < .81f);
-                const bool high = bank > .18f || (side < 0 && v > .34f);
-                const float h = guard ? .94f : high ? .86f + .42f * v : .26f + .21f * v;
+                // A garden beside a landing can screen the flight below it.
+                // Leave the opposite rail and the opening itself untouched.
+                const bool garden_edge = i + 1 < stair.flights && at_gate(point(b + stair.landing / 2));
+                bool screen = garden_edge && bank > -.45f;
+                for (auto view : views)
+                    if (view.water(point(a)) < stair.height(b) + 1.8f ||
+                        view.water(point(b)) < stair.height(b) + 1.8f)
+                        screen = false;
+                const bool guard = !screen && (bank < -.23f || (side > 0 && bank < .25f && v < .81f));
+                const bool high = screen || bank > .18f || (side < 0 && v > .34f);
+                const float h = screen ? 1.26f + .31f * v : guard ? .94f : high ? .86f + .42f * v : .26f + .21f * v;
                 const bool plaster = high && v > .64f;
                 const auto edge = [&](float from, float to) {
                     add({point(from), point(to), stair.height(from), stair.height(to), h, guard_half,
@@ -196,8 +297,25 @@ void enclose(Layout& layout, const terrain::Field& field, const streets::Distric
     }
     for (Id i = 0; i < plan.sites.size(); ++i) {
         const auto& site = plan.sites[i];
-        town.yard(site, layout.lots[i], district.graph.edges[site.edge].design.width);
+        town.yard(site, layout.lots[i], district.graph.edges[site.edge]);
     }
     for (const auto& stair : district.stairs) town.flights(stair, seed);
+}
+
+void line_passages(Layout& layout, const terrain::Field& field, const streets::District& district) {
+    Streetscape town{field, *field.development(), layout, {}};
+    const auto protect = [&](Vector2 p) { town.views.push_back({p, field.ground(p.x, p.y) + tuning::eye}); };
+    const auto hill = terrain::coast.terraces.front();
+    protect(hill.center);
+    protect(hill.center - Vector2{0, hill.radius});
+    protect(layout.lookout);
+    if (!district.stairs.empty()) {
+        const auto& s = *std::ranges::max_element(district.stairs, {}, &streets::Stairway::run);
+        protect(s.at(s.run() + 1));
+        protect(s.at(.45f * s.run()));
+        protect(s.at(s.begin(s.flights / 2) - s.landing / 2));
+    }
+    for (const auto& edge : district.graph.edges)
+        if (edge.kind == roads::Class::passage) town.passage(district.graph, edge);
 }
 } // namespace buildings

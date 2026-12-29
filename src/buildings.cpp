@@ -325,10 +325,24 @@ Layout compose(const terrain::Field& field, const streets::District& district, t
     if (junction != nodes.end() && junction->incident.size() >= 3) frame(result, field, junction->site.xz, 4);
     frame(result, field, rim, 10);
     result.rim_openings = frame(result, field, rim, 0);
+    // Fill part of an existing overhang only after the skyline trials.
+    // Moving a door must not change which neighbouring roof loses a floor.
+    for (Id i = 0; i < sites.size(); ++i) {
+        const auto& s = sites[i];
+        auto& b = result.lots[i];
+        if (b.view_gap || b.base.front <= b.upper.front) continue;
+        const auto kind = district.graph.edges[s.edge].kind;
+        const bool row = b.family == Family::commercial &&
+                         (kind == roads::Class::tram || s.secondary != roads::missing);
+        const bool hillside = b.family == Family::hillside && streets::pedestrian(kind);
+        if (row || hillside)
+            b.base.front = std::lerp(b.upper.front, b.base.front, .12f + .23f * b.variation(89));
+    }
     for (Id i = 0; i < sites.size(); ++i)
         surroundings(result.lots[i], sites[i], *field.development(), result);
     enclose(result, field, district, seed);
     connect_streets(result, field, district, seed);
+    line_passages(result, field, district);
     return result;
 }
 } // namespace buildings

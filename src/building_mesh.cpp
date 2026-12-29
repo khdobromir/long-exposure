@@ -59,9 +59,9 @@ std::vector<Batch> build_boundaries(const Layout& layout) {
         const auto axis = (w.b - w.a) / length;
         const Vector2 normal{-axis.y, axis.x};
         const auto box = [&](float start, float stop, float half, float bottom, float top, Color color,
-                             Finish finish = Finish::plain) {
+                             Finish finish = Finish::plain, float offset = 0) {
             const auto corner = [&](float t, float side, float y) {
-                const auto p = w.a + axis * t + normal * side;
+                const auto p = w.a + axis * t + normal * (side + offset);
                 return Vector3{p.x, std::lerp(w.low, w.high, t / length) + y, p.y};
             };
             const auto ring = [&](float y) {
@@ -91,9 +91,21 @@ std::vector<Batch> build_boundaries(const Layout& layout) {
         } else {
             const bool fence = w.finish == Finish::screen;
             const float plinth = std::min(h * .42f, .34f);
-            if (fence) box(0, length, w.half, -.08f, plinth, sill, Finish::blockwork);
-            box(0, length, fence ? .052f : w.half, fence ? plinth : -.43f, h - .067f, w.color, w.finish);
+            if (fence) box(0, length, w.half, -.43f, plinth, sill, Finish::blockwork);
+            const bool course = w.finish == Finish::rendered && h > 1.15f;
+            if (course) box(0, length, w.half, -.43f, plinth, sill, Finish::masonry);
+            box(0, length, fence ? .052f : w.half, fence || course ? plinth : -.43f, h - .067f, w.color,
+                w.finish);
             box(0, length, fence ? .068f : w.half + .014f, h - .067f, h, coping, Finish::metal);
+        }
+        if (w.mailbox) {
+            const float sign = static_cast<float>(w.mailbox);
+            const float depth = w.finish == Finish::screen ? .052f : w.half;
+            const float y = std::min(h - .15f, 1.13f);
+            const Color enamel = w.mailbox > 0 ? Color{142, 52, 40, 255} : Color{51, 65, 69, 255};
+            box(.11f, .47f, .06f, y - .30f, y, enamel, Finish::metal, sign * (depth + .058f));
+            box(.14f, .44f, .01f, y - .084f, y - .045f, coping, Finish::plain, sign * (depth + .126f));
+            box(.09f, .49f, .076f, y, y + .026f, enamel, Finish::metal, sign * (depth + .072f));
         }
         previous = &w;
     }
