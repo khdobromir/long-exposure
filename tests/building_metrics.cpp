@@ -5,11 +5,6 @@
 
 namespace {
 using namespace survey;
-struct Shell {
-    BoundingBox bounds;
-    std::vector<Triangle> triangles;
-};
-
 struct ViewCount {
     int terraces{}, preview{}, built{}, skyline{}, sky{}, near{}, layers{}, partial{};
     void write() const {
@@ -121,6 +116,7 @@ bool report(terrain::Seed seed) {
     field.build(d, seed);
     const auto& layout = *field.architecture();
     const auto& plan = *field.development();
+    auto boundaries = buildings::build_boundaries(layout);
     buildings::shade_pads(meshes.mask, plan, layout);
     std::vector<buildings::Batch> batches, massing;
     for (Id i = 0; i < plan.sites.size(); i++) {
@@ -157,6 +153,13 @@ bool report(terrain::Seed seed) {
         frontage += b.base.width();
         if (d.graph.edges[s.edge].kind == roads::Class::tram) tram += b.base.width();
     }
+    append_boundaries(shells, boundaries, meshes);
+    const auto parts = batches.size() + boundaries.size();
+    for (auto& batch : boundaries) batches.push_back(std::move(batch));
+    Id bytes = sizeof(layout) + layout.lots.capacity() * sizeof(Building) +
+               layout.boundaries.capacity() * sizeof(buildings::Boundary) +
+               layout.bins.capacity() * sizeof(std::vector<Id>);
+    for (const auto& bin : layout.bins) bytes += bin.capacity() * sizeof(Id);
     if (heights.empty() || avenue == 0 || d.stairs.empty()) return false;
     std::ranges::sort(heights);
     Id vertices = 0, triangles = 0;
@@ -184,9 +187,9 @@ bool report(terrain::Seed seed) {
               << ',' << heights[(heights.size() * 95 - 1) / 100] << ',' << heights.back() << ','
               << audit.invalid << ',' << audit.unsupported << ',' << audit.overlaps << ','
               << audit.inaccessible << ',' << audit.circulation << ',' << vertices << ',' << triangles << ','
-              << batches.size() << ','
+              << parts << ','
               << vertices * (8 * sizeof(float) + sizeof(Color)) + triangles * 3 * sizeof(unsigned short)
-              << ',' << sizeof(layout) + layout.lots.capacity() * sizeof(Building) << ',' << architecture
+              << ',' << bytes << ',' << architecture
               << ',' << total;
     const auto& lookout = terrain::coast.terraces.front();
     const auto& stair = *std::ranges::max_element(d.stairs, {}, &streets::Stairway::run);

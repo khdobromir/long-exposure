@@ -79,6 +79,30 @@ bool repel(Vector2& p, const parcels::Site& site, buildings::Rect rect) {
     return true;
 }
 
+// Resolve an entire sloping guard as one solid so individual posts cannot catch a slide.
+bool boundaries(const parcels::Plan& plan, const buildings::Layout& layout, Vector2& pos,
+                float* altitude = nullptr, bool lift = false) {
+    bool changed = false;
+    for (auto id : layout.near(plan, pos)) {
+        const auto& w = layout.boundaries[id];
+        const float length = Vector2Distance(w.a, w.b);
+        const auto axis = (w.b - w.a) / length;
+        const Vector2 normal{-axis.y, axis.x};
+        const Vector2 p{Vector2DotProduct(pos - w.a, axis), Vector2DotProduct(pos - w.a, normal)};
+        const auto v = correction({0, -w.half, length, w.half}, p);
+        if (v.x == 0 && v.y == 0) continue;
+        if (altitude) {
+            const float t = std::clamp(p.x / length, 0.f, 1.f);
+            const float top = std::lerp(w.low, w.high, t) + w.height + tuning::radius;
+            if (lift) *altitude = std::max(*altitude, top);
+            if (*altitude >= top - .00002f) continue;
+        }
+        pos += axis * v.x + normal * v.y;
+        changed = true;
+    }
+    return changed;
+}
+
 // Project the walking disc out of both sides of high edges, including ends at gates.
 void slide(Vector3& p, Vector3 delta, const terrain::Field& field) {
     const auto& plan = *field.development();
@@ -89,7 +113,7 @@ void slide(Vector3& p, Vector3 delta, const terrain::Field& field) {
     for (int k = 0; k < steps; ++k) {
         auto next = pos + step;
         for (int pass = 0; pass < 4; ++pass) {
-            bool changed = false;
+            bool changed = layout && boundaries(plan, *layout, next);
             for (auto id : plan.near(next)) {
                 const auto& site = plan.sites[id];
                 if (layout && !layout->lots[id].view_gap) changed |= repel(next, site, layout->lots[id].base);
@@ -163,7 +187,7 @@ void fly_district(Vector3& p, Vector3 delta, const terrain::Field& field) {
         auto next = Vector2{p.x + step.x, p.z + step.z};
         if (step.x != 0 || step.z != 0) {
             for (int pass = 0; pass < 4; pass++) {
-                bool blocked = false;
+                bool blocked = boundaries(plan, *field.architecture(), next, &p.y);
                 for (auto id : plan.near(next)) {
                     const auto& s = plan.sites[id];
                     buildings[id].solids([&](buildings::Rect q, float low, float high) {
@@ -178,6 +202,7 @@ void fly_district(Vector3& p, Vector3 delta, const terrain::Field& field) {
         const float previous = p.y;
         p = {next.x, p.y + step.y, next.y};
         settle(p, true, field);
+        boundaries(plan, *field.architecture(), next, &p.y, true);
         for (auto id : plan.near(next)) {
             const auto& s = plan.sites[id];
             const auto local = s.local(next);

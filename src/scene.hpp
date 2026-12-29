@@ -117,7 +117,7 @@ public:
                        : (field().coastal() ? landscape_.size() + water_.size() : 0) + meshes_.size() +
                              streets_.size() + steps_.size() + sites_.size() +
                              (preview()                ? proxies_.size()
-                              : field().architecture() ? (detailed_ ? buildings_ : massing_).size()
+                              : field().architecture() ? boundaries_.size() + (detailed_ ? buildings_ : massing_).size()
                                                        : 0));
     }
     [[nodiscard]] int triangles() const {
@@ -148,7 +148,7 @@ private:
     Material architecture_{};
     bool detailed_{true};
     int building_eye_{-1}, building_coast_{-1}, massing_triangles_{};
-    std::vector<Part> massing_;
+    std::vector<Part> massing_, boundaries_;
     Material sea_{};
     Shader sky_{};
     int sea_eye_{-1}, time_{-1}, sky_forward_{-1}, sky_right_{-1}, sky_up_{-1};

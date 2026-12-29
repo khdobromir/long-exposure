@@ -60,7 +60,17 @@ struct Plan {
     std::vector<Rejection> rejected;
     std::vector<std::vector<Id>> bins;
     double land_ms{}, subdivision_ms{}, eligibility_ms{}, terrace_ms{}, access_ms{}, surface_ms{};
+    static constexpr int pitch = 8;
+    int columns() const { return (map.grid.nx + pitch - 1) / pitch; }
     int bin(Vector2 p) const;
+    void visit(const Quad& shape, auto apply) const {
+        const Bounds b(shape);
+        const int stride = columns();
+        const auto lo = bin(b.low), hi = bin(b.high);
+        for (int z = lo / stride; z <= hi / stride; ++z)
+            for (int x = lo % stride; x <= hi % stride; ++x)
+                apply(static_cast<Id>(z * stride + x));
+    }
     std::span<const Id> near(Vector2 p) const {
         if (!map.grid.contains(p.x, p.y)) return {};
         return bins[static_cast<Id>(bin(p))];

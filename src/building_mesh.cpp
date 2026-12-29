@@ -1,8 +1,9 @@
 #include "building_mesh.hpp"
 
 namespace buildings {
-void Builder::quad(Vector3 a, Vector3 c, Vector3 d, Vector3 e, Color color, Finish finish, float repeats,
-                   float top) const {
+namespace {
+void face(std::vector<Batch>& batches, Vector3 a, Vector3 c, Vector3 d, Vector3 e, Color color,
+          Finish finish, float repeats, float top) {
     if (batches.empty() || batches.back().colors.size() > 65532) batches.emplace_back();
     auto& batch = batches.back();
     auto& mesh = batch.surface;
@@ -18,7 +19,7 @@ void Builder::quad(Vector3 a, Vector3 c, Vector3 d, Vector3 e, Color color, Fini
         mesh.normals.insert(mesh.normals.end(), {n.x, n.y, n.z});
         batch.colors.push_back(color);
         batch.uv.insert(batch.uv.end(),
-                        {sign ? (u - .5f) * aspect : u, top < 0 ? v : site.level + top - p.y});
+                        {sign ? (u - .5f) * aspect : u, top < 0 ? v : top - p.y});
     };
     vertex(a, 0, 0);
     vertex(c, 0, 1);
@@ -29,6 +30,63 @@ void Builder::quad(Vector3 a, Vector3 c, Vector3 d, Vector3 e, Color color, Fini
         vertex(e, repeats, 0);
         mesh.indices.insert(mesh.indices.end(), {start, next, static_cast<unsigned short>(start + 3)});
     }
+}
+
+} // namespace
+
+void Builder::quad(Vector3 a, Vector3 c, Vector3 d, Vector3 e, Color color, Finish finish, float repeats,
+                   float top) const {
+    face(batches, a, c, d, e, color, finish, repeats, top < 0 ? -1 : site.level + top);
+}
+
+std::vector<Batch> build_boundaries(const Layout& layout) {
+    std::vector<Batch> batches;
+    constexpr Color coping{72, 76, 80, 255}, sill{157, 151, 136, 255};
+    const Boundary* previous = nullptr;
+    for (const auto& w : layout.boundaries) {
+        const float length = Vector2Distance(w.a, w.b);
+        const auto axis = (w.b - w.a) / length;
+        const Vector2 normal{-axis.y, axis.x};
+        const auto box = [&](float start, float stop, float half, float bottom, float top, Color color,
+                             Finish finish = Finish::plain) {
+            const auto corner = [&](float t, float side, float y) {
+                const auto p = w.a + axis * t + normal * side;
+                return Vector3{p.x, std::lerp(w.low, w.high, t / length) + y, p.y};
+            };
+            const auto ring = [&](float y) {
+                return std::array{corner(start, -half, y), corner(stop, -half, y),
+                                  corner(stop, half, y), corner(start, half, y)};
+            };
+            const auto a = ring(bottom), b = ring(top);
+            for (std::size_t i = 0; i < 4; ++i) {
+                const auto j = (i + 1) % 4;
+                face(batches, a[i], b[i], b[j], a[j], color, finish, i % 2 ? 2 * half : stop - start, -1);
+            }
+            face(batches, b[0], b[3], b[2], b[1], color, Finish::plain, 1, -1);
+            if (bottom > 0) face(batches, a[0], a[1], a[2], a[3], color, Finish::plain, 1, -1);
+        };
+        const float h = w.height;
+        if (w.finish == Finish::metal) {
+            box(0, length, w.half, -.43f, .19f, sill, Finish::blockwork);
+            const int posts = static_cast<int>(std::ceil(length / 1.65f));
+            const bool joined = previous && previous->finish == Finish::metal && previous->b == w.a;
+            for (int i = joined ? 1 : 0; i <= posts; ++i) {
+                const float t =
+                    std::lerp(.08f, length - .08f, static_cast<float>(i) / static_cast<float>(posts));
+                box(t - .026f, t + .026f, .026f, .19f, h - .059f, w.color);
+            }
+            box(0, length, .019f, .47f, .506f, w.color);
+            box(0, length, .036f, h - .059f, h, w.color, Finish::metal);
+        } else {
+            const bool fence = w.finish == Finish::screen;
+            const float plinth = std::min(h * .42f, .34f);
+            if (fence) box(0, length, w.half, -.08f, plinth, sill, Finish::blockwork);
+            box(0, length, fence ? .052f : w.half, fence ? plinth : -.43f, h - .067f, w.color, w.finish);
+            box(0, length, fence ? .068f : w.half + .014f, h - .067f, h, coping, Finish::metal);
+        }
+        previous = &w;
+    }
+    return batches;
 }
 
 namespace {

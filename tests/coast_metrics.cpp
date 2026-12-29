@@ -4,11 +4,6 @@
 
 namespace {
 using namespace survey;
-struct Shell {
-    BoundingBox bounds;
-    std::vector<Triangle> triangles;
-};
-
 struct Openings {
     int water{}, shore{};
 };
@@ -97,6 +92,7 @@ bool report(terrain::Seed seed) {
     field.build(d, seed);
     const auto& layout = *field.architecture();
     const auto& plan = *field.development();
+    auto boundaries = buildings::build_boundaries(layout);
     buildings::shade_pads(meshes.mask, plan, layout);
     std::vector<buildings::Batch> architecture, massing;
     for (Id i = 0; i < plan.sites.size(); i++) {
@@ -122,6 +118,8 @@ bool report(terrain::Seed seed) {
             {{{bounds.low.x, s.level, bounds.low.y}, {bounds.high.x, s.level + b.height(), bounds.high.y}},
              built.triangles(s, b)});
     }
+    const auto occupied = shells.size();
+    append_boundaries(shells, boundaries, meshes);
     const auto lookout = region.lookout;
     const auto center = terrain::coast.terraces.front().center;
     const auto delta = lookout - center;
@@ -146,7 +144,7 @@ bool report(terrain::Seed seed) {
         passage += s.water;
     }
     const int routes = network.unresolved() + surface.invalid_grades + (d.graph.components() != 1);
-    std::cout << seed << ',' << plan.sites.size() << ',' << shells.size() << ',' << layout.gaps << ','
+    std::cout << seed << ',' << plan.sites.size() << ',' << occupied << ',' << layout.gaps << ','
               << d.stairs.size() << ',' << routes << ',' << !built.good() << ',' << audit.invalid << ','
               << audit.seams << ',' << audit.flooded << ',' << audit.blocked << ',' << audit.port_grade << ','
               << region.approaches.x << ',' << region.approaches.y << ',' << horizon.channel << ','

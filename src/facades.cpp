@@ -374,7 +374,8 @@ struct Wall {
                 shop && floor == 0 && !tight && (mesh.site.secondary != roads::missing || out.z < -.78f);
             bays(0, width, tight, secondary);
         }
-        if ((side == 1 && b.variation(61) < .66f) || (side == 3 && b.variation(62) < .5f)) {
+        if ((side == 1 && !b.flush_corner[1] && b.variation(61) < .66f) ||
+            (side == 3 && !b.flush_corner[0] && b.variation(62) < .5f)) {
             const float x = side == 1 ? width - .08f : .08f;
             box(x - .038f, x + .038f, floor ? 0.f : .072f, height, .103f, style.traditional ? bronze : zinc,
                 Finish::drain);

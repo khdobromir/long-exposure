@@ -138,19 +138,37 @@ vec3 land(vec3 color) {
     return 0.59 + 0.25 * cos(info.y * 2.4 + vec3(0,2,4));
 }
 
+@MASONRY@
 vec3 development(vec3 n) {
-    // Material code, local tone, wall exposure or net fill, distance below top.
+    // Material code, local tone, wall exposure or net fill, depth below top or yard offset.
     int kind = int(round(bands.x));
     bool wall = kind == 4;
     bool proxy = kind >= 6;
     float sun = max(dot(n,normalize(vec3(-0.88,0.82,-0.37))),0.0);
     vec3 surface = mix(vec3(0.55,0.53,0.47),vec3(0.72,0.68,0.58),bands.y);
     if (wall) {
-        surface = mix(vec3(0.38,0.41,0.42),vec3(0.56,0.56,0.53),exp(-bands.w*0.6));
+        bool stone = bands.y < .64;
+        surface = stone ? vec3(.43,.46,.48) : vec3(.67,.65,.60);
+        surface *= courses(position,n,stone) * (.78+.22*exp(-bands.w*.85));
+        surface *= .74+.26*smoothstep(.045,.07,bands.w);
     } else if (kind == 5) surface = n.y>0.5 ? vec3(0.78,0.76,0.7) : vec3(0.38,0.39,0.41);
     else if (proxy) {
         surface = mix(vec3(0.54,0.59,0.66),vec3(0.86,0.8,0.7),bands.y);
         if (kind <= 7) surface *= vec3(1.0,0.89,0.78);
+    } else {
+        vec2 p = position.xz / (kind < 2 ? .46 : .88);
+        float seam = max(stripe(fract(p.x+.5)-.5,.008,fwidth(p.x)),
+                         stripe(fract(p.y+.5)-.5,.008,fwidth(p.y)));
+        float x = abs(bands.w);
+        vec3 slab = mix(vec3(.64,.64,.62),vec3(.82,.77,.68),bands.y);
+        float earth = kind >= 2 && bands.y < .59 ? smoothstep(.62,.65,x) : 0.0;
+        surface = mix(slab*(1.0-.21*seam),surface*vec3(.78,.74,.66),earth);
+        if (bands.y > .45) {
+            // Business lots drain along one service edge. Houses drain beside the entrance.
+            float slot = kind < 2 ? stripe(bands.w-.10,.048,fwidth(bands.w))
+                                  : stripe(bands.w-.54,.029,fwidth(bands.w));
+            surface *= 1.0-slot*(.67-.29*stripe(fract((p.x+p.y)*13)-.5,.13,fwidth((p.x+p.y)*13)));
+        }
     }
     vec3 lit = surface * (vec3(0.54,0.61,0.7) + sun * vec3(0.62,0.51,0.39));
     vec3 color = air(lit);
@@ -241,10 +259,13 @@ void main() {
     }
     if (roadMode >= 20) {
         float seam = smoothstep(0.01, 0.08, deck);
-        vec3 stone = n.y > 0.5 ? mix(vec3(0.44,0.45,0.44), vec3(0.72,0.70,0.64), seam)
-                              : vec3(0.38,0.39,0.39);
+        // The uphill view can hide every tread. Keep the concrete lip visible on the riser.
+        float pixel = max(.001,fwidth(deck));
+        float lip = smoothstep(.86-pixel,.94+pixel,deck) * (1.0-smoothstep(.22,.75,pixel));
+        vec3 riser = mix(vec3(.32,.33,.34),vec3(.46,.46,.44),deck) + vec3(.19,.18,.15)*lip;
+        vec3 stone = n.y > 0.5 ? mix(vec3(0.44,0.45,0.44), vec3(0.72,0.70,0.64), seam) : riser;
         float diffuse = max(dot(n, normalize(vec3(-0.88,0.82,-0.37))),0.0);
-    vec3 lit = stone * (vec3(0.56,0.61,0.68) + diffuse * vec3(0.56,0.47,0.38));
+        vec3 lit = stone * (vec3(0.56,0.61,0.68) + diffuse * vec3(0.56,0.47,0.38));
         vec3 color = air(lit);
         if (roadMode == 21 || roadMode == 22 || roadMode == 31) color = vec3(0.79,0.60,1.0);
         if (roadMode == 26) color = vec3(0.96,0.16,0.23);

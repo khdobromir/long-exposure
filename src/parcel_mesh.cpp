@@ -123,6 +123,7 @@ Vector3 point(Vector2 p, float h) {
 struct Painter {
     std::vector<Batch>& batches;
     float variation, change;
+    const Site& site;
 
     void face(std::array<Vector3, 4> points, float kind, float exposure = 0) {
         if (batches.empty() || batches.back().surface.positions.size() / 3 > 65532) batches.emplace_back();
@@ -133,8 +134,14 @@ struct Painter {
         std::array<unsigned short, 4> ids;
         for (Id i = 0; i < 4; i++) {
             ids[i] = add(mesh, {points[i], n});
+            float offset = top - points[i].y;
+            if (kind < 4) {
+                const auto p = site.local({points[i].x, points[i].z});
+                offset = site.use <= Use::mixed ? site.width / 2 - Site::strip - p.x
+                                                : (p.x - site.gate.x) / site.gate.width;
+            }
             batch.material.insert(batch.material.end(),
-                                  {kind, variation, kind == 4 ? exposure : change, top - points[i].y});
+                                  {kind, variation, kind == 4 ? exposure : change, offset});
         }
         if (points[0] != points[1]) mesh.indices.insert(mesh.indices.end(), {ids[0], ids[1], ids[2]});
         if (points[2] != points[3]) mesh.indices.insert(mesh.indices.end(), {ids[0], ids[2], ids[3]});
@@ -150,9 +157,9 @@ struct Painter {
     }
 };
 
-void build_site(const Site& s, Meshes& meshes) {
+void build_site(const Site& s, Meshes& meshes, std::span<const Wall> walls) {
     auto variation = streets::variation(317, s.origin);
-    Painter yard{meshes.terraces, variation, (s.fill - s.cut) / (s.width * s.depth)};
+    Painter yard{meshes.terraces, variation, (s.fill - s.cut) / (s.width * s.depth), s};
     const float kind = static_cast<float>(s.use);
     const auto q = s.shape(Site::strip);
     const auto g = s.gate;
@@ -172,7 +179,10 @@ void build_site(const Site& s, Meshes& meshes) {
         }
     }
 
-    Painter proxy{meshes.proxies, variation, 0};
+    for (Id i = 0; i < s.wall_count; ++i)
+        yard.wall(walls[s.first_wall + i], 4);
+
+    Painter proxy{meshes.proxies, variation, 0, s};
     float high = s.level + preview_height(s);
     proxy.top(s.footprint, high, high, kind + 6);
     for (Id i = 0; i < 4; i++)
@@ -198,16 +208,18 @@ Meshes build_meshes(const Plan& plan, std::vector<terrain::Section>& terrain,
     for (auto& patch : patches)
         terrain.push_back(std::move(patch));
     for (auto& s : plan.sites)
-        build_site(s, meshes);
-    for (auto& w : plan.walls)
-        Painter{meshes.terraces, 0, 0}.wall(w, 4);
+        build_site(s, meshes, plan.walls);
     for (auto& cell : plan.map.cells)
         meshes.mask.push_back(
             {static_cast<unsigned char>(cell.kind), static_cast<unsigned char>(cell.region % 251), 0, 255});
     // Paint the walk from pavement to gate on the original triangles.
     const auto grid = plan.map.grid;
     for (const auto& site : plan.sites) {
-        const auto path = site.approach();
+        const bool apron = site.use <= Use::mixed && !site.gate.steps && site.peak < .36f;
+        const float width = apron ? site.width / 2 - Site::strip : site.gate.width / 2;
+        const auto path = apron ? Quad{site.at(-width, -site.clearance), site.at(width, -site.clearance),
+                                       site.at(width, Site::strip), site.at(-width, Site::strip)}
+                                : site.approach();
         const Bounds b(path);
         for (int z = std::max(0, static_cast<int>(b.low.y + grid.half_z()) - 2);
              z < grid.nz && plan.map.center(0, z).y < b.high.y + 2; z++)
@@ -215,7 +227,7 @@ Meshes build_meshes(const Plan& plan, std::vector<terrain::Section>& terrain,
                  x < grid.nx && plan.map.center(x, 0).x < b.high.x + 2; x++) {
                 const auto p = site.local(plan.map.center(x, z));
                 const float along = std::min(p.y + site.clearance - .92f, 1.3f - p.y);
-                const float side = site.gate.width / 2 - std::abs(p.x - site.gate.x);
+                const float side = width - std::abs(p.x - (apron ? 0 : site.gate.x));
                 auto& cell = meshes.mask[static_cast<Id>(z * grid.nx + x)];
                 auto coverage =
                     static_cast<unsigned char>(std::clamp(128 + 100 * std::min(side, along), 0.f, 255.f));

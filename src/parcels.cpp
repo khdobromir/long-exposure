@@ -17,22 +17,9 @@ Quad Site::approach() const {
 }
 
 namespace {
-constexpr int pitch = 8;
-int columns(terrain::Grid g) {
-    return (g.nx + pitch - 1) / pitch;
-}
-void visit(const Plan& plan, const Quad& shape, auto apply) {
-    const Bounds b(shape);
-    const int stride = columns(plan.map.grid);
-    const auto lo = plan.bin(b.low), hi = plan.bin(b.high);
-    for (int z = lo / stride; z <= hi / stride; ++z)
-        for (int x = lo % stride; x <= hi % stride; ++x)
-            apply(static_cast<Id>(z * stride + x));
-}
-
 bool occupied(const Plan& plan, const Quad& shape) {
     bool conflict = false;
-    visit(plan, shape, [&](Id bin) {
+    plan.visit(shape, [&](Id bin) {
         if (conflict) return;
         for (auto id : plan.bins[bin]) {
             const auto& other = plan.sites[id];
@@ -96,8 +83,8 @@ struct Builder {
                         Bounds a(s.approach());
                         const auto low = Vector2Min(a.low, b.low) - Vector2{1.6f, 1.6f};
                         const auto high = Vector2Max(a.high, b.high) + Vector2{1.6f, 1.6f};
-                        visit(plan, {low, low, high, high},
-                              [&](Id bin) { plan.bins[bin].push_back(plan.sites.size()); });
+                        plan.visit({low, low, high, high},
+                                   [&](Id bin) { plan.bins[bin].push_back(plan.sites.size()); });
                         ++plan.map.regions[static_cast<Id>(s.region - 1)].sites;
                         plan.sites.push_back(s);
                         return;
@@ -199,7 +186,7 @@ int Plan::bin(Vector2 p) const {
     const auto g = map.grid;
     const int x = std::clamp(static_cast<int>(p.x + g.half_x()), 0, g.nx - 1);
     const int z = std::clamp(static_cast<int>(p.y + g.half_z()), 0, g.nz - 1);
-    return z / pitch * columns(g) + x / pitch;
+    return z / pitch * columns() + x / pitch;
 }
 
 const Site* Plan::platform(Vector2 p) const {
@@ -218,7 +205,7 @@ Plan develop(const terrain::Field& field, const streets::District& district, ter
     Plan plan;
     plan.map = extract(field, district.graph);
     auto grid = field.grid();
-    plan.bins.resize(static_cast<Id>(columns(grid) * ((grid.nz + pitch - 1) / pitch)));
+    plan.bins.resize(static_cast<Id>(plan.columns() * ((grid.nz + Plan::pitch - 1) / Plan::pitch)));
     const auto begin = Clock::now();
     plan.land_ms = std::chrono::duration<double, std::milli>(begin - start).count();
     Builder builder{plan, field, seed, {}};
@@ -244,7 +231,7 @@ Plan develop(const terrain::Field& field, const streets::District& district, ter
             const Quad garden{a, b, b + extension, a + extension};
             if (plan.map.region(garden) != s.region || occupied(plan, garden)) continue;
             s.garden = garden;
-            visit(plan, garden, [&](Id bin) {
+            plan.visit(garden, [&](Id bin) {
                 auto& ids = plan.bins[bin];
                 if (std::ranges::find(ids, i) == ids.end()) ids.push_back(i);
             });

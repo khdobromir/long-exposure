@@ -9,6 +9,7 @@ uniform bool coastal;
 out vec4 finalColor;
 
 @FINISHES@
+@MASONRY@
 vec3 air(vec3 color) {
     float d = distance(eye.xz,position.xz);
     if (!coastal) return mix(color, vec3(0.81,0.86,0.89), 1.0-exp(-0.0025*d));
@@ -109,6 +110,17 @@ void main() {
             if(kind==timber) base*=.90+.06*sin(floor(line)*8.57);
         }
         if(kind==concrete) base*=1.0-.12*repeatLine(y/.91,.01);
+    } else if(kind==screen) {
+        float slat=paint.x/.083;
+        base*=.91-.58*repeatLine(slat,.095)+.24*repeatLine(slat-.16,.045);
+        base*=.65+.35*smoothstep(0,.27,paint.y);
+    } else if(kind==masonry || kind==blockwork || kind==rendered) {
+        float stone=courses(position,n,kind!=blockwork);
+        if(kind==rendered) {
+            float skirt=1.0-smoothstep(.46,.47,paint.y);
+            base=mix(base,vec3(.39,.415,.44)*stone,skirt);
+        } else base*=stone;
+        base*=(.73+.27*smoothstep(.25,.55,paint.y))*(1.0-.26*smoothstep(.84,1.0,paint.y));
     } else if(kind==drain) {
         base*=.62+.51*sin(3.14*paint.x)+.31*repeatLine(position.y/.94,.022);
     } else if(kind==cladding) {

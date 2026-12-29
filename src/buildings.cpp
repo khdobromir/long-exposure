@@ -1,4 +1,4 @@
-#include "buildings.hpp"
+#include "building_mesh.hpp"
 #include "exploration.hpp"
 
 namespace buildings {
@@ -327,6 +327,7 @@ Layout compose(const terrain::Field& field, const streets::District& district, t
     result.rim_openings = frame(result, field, rim, 0);
     for (Id i = 0; i < sites.size(); ++i)
         surroundings(result.lots[i], sites[i], *field.development(), result);
+    enclose(result, field, district, seed);
     return result;
 }
 } // namespace buildings

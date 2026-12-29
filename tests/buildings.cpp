@@ -7,7 +7,7 @@ namespace {
 using buildings::Finish;
 static_assert(sizeof(Finish) == 1 && static_cast<int>(Finish::wall) == 2 &&
               static_cast<int>(Finish::glass) == 9 && static_cast<int>(Finish::lattice) == 12 &&
-              static_cast<int>(Finish::banner) == 32);
+              static_cast<int>(Finish::banner) == 32 && static_cast<int>(Finish::masonry) == 33);
 
 void check(bool valid, const char* message) {
     if (!valid) {
@@ -51,6 +51,43 @@ void motion(terrain::Field& field, const parcels::Site& s, const buildings::Buil
               (p.x <= q.left - .299f || p.x >= q.right + .299f || p.y <= z + .001f || p.y >= q.back + .299f),
           "restore walking pose");
 }
+void stairs(terrain::Field& field, const streets::Stairway& stair) {
+    auto p = stair.at(-1);
+    const auto yaw = std::atan2(stair.axis.x, -stair.axis.y) * RAD2DEG;
+    Observer walker(field, {{p.x, 0, p.y}, yaw});
+    const auto position = [&] {
+        const auto eye = walker.view().position;
+        return Vector2{eye.x, eye.z};
+    };
+    for (bool up : {true, false}) {
+        for (int i = 1; .1f * tuning::precision * static_cast<float>(i) <= stair.run() + 2; ++i)
+            walker.update({.forward = up, .back = !up, .precise = true}, .1f, true, {}, &field);
+        check(Vector2Distance(position(), up ? stair.at(stair.run() + 1) : p) < .05f, "open stair run");
+    }
+
+    p = stair.at(stair.begin(0) + 1);
+    walker = Observer(field, {{p.x, 0, p.y}, yaw});
+    const auto lateral = Vector2{-stair.axis.y, stair.axis.x};
+    const float limit = stair.width / 2 - tuning::radius;
+    for (int i = 0; i < 7; ++i)
+        walker.update({.forward = true, .right = true}, .1f, true, {}, &field);
+    check(std::abs(Vector2DotProduct(position() - p, lateral) - limit) < .02f &&
+              Vector2DotProduct(position() - p, stair.axis) > .84f, "slide along stair guard");
+    p = position();
+    walker.update({.toggle = true}, .1f, true, {}, &field);
+    for (int i = 0; i < 6; ++i) walker.update({.down = true}, .1f, true, {}, &field);
+    for (int i = 0; i < 4; ++i) walker.update({.right = true}, .05f, true, {}, &field);
+    check(Vector2Distance(p, position()) < .02f, "low flight meets guard");
+    field.show_buildings(false);
+    walker.update({.right = true}, .09f, true, {}, &field);
+    check(Vector2Distance(p, position()) > .15f, "hidden guard releases flight");
+    field.show_buildings(true);
+    walker.resettle(field);
+    check(walker.view().position.y > field.ground(position().x, position().y) + .4f, "restored guard lifts flight");
+    walker.update({.toggle = true}, .1f, true, {}, &field);
+    walker.update({}, .1f, true, {}, &field);
+    check(!walker.aerial() && Vector2Distance(position(), p) < .001f, "return beside guard");
+}
 } // namespace
 
 int main() {
@@ -71,7 +108,21 @@ int main() {
     bool moved = false, lifted = false;
     std::array<int, 4> roofs{};
     std::array<int, 6> families{};
-    std::vector<buildings::Batch> original, again;
+    auto original = buildings::build_boundaries(layout);
+    auto again = buildings::build_boundaries(repeat);
+    check(!original.empty() && layout.bins == repeat.bins, "repeat boundary ownership");
+    for (roads::Id i = 0; i < layout.boundaries.size(); ++i) {
+        const auto& w = layout.boundaries[i];
+        const auto ids = layout.near(*field.development(), (w.a + w.b) * .5f);
+        check(std::ranges::count(ids, i) == 1, "indexed boundary");
+        for (auto j : ids) {
+            if (j >= i) continue;
+            const auto& other = layout.boundaries[j];
+            check(!((w.a == other.a && w.b == other.b) || (w.a == other.b && w.b == other.a)),
+                  "one owner per divider");
+        }
+    }
+    stairs(field, *std::ranges::max_element(district.stairs, {}, &streets::Stairway::run));
     for (roads::Id i = 0; i < sites.size(); ++i) {
         const auto& b = layout.lots[i];
         const auto& s = sites[i];

@@ -49,6 +49,38 @@ struct Triangle {
     bool roof;
 };
 
+struct Shell {
+    BoundingBox bounds;
+    std::vector<Triangle> triangles;
+};
+
+// Keep the openings between rails. Only the indexed faces occlude a photograph.
+inline void append_boundaries(std::vector<Shell>& shells, const std::vector<buildings::Batch>& boundaries,
+                              const parcels::Meshes& meshes) {
+    auto add = [&](const terrain::Section& mesh, std::span<const float> material) {
+        const auto vertex = [&](Id i) {
+            const Id k = mesh.indices[i] * 3;
+            return Vector3{mesh.positions[k], mesh.positions[k + 1], mesh.positions[k + 2]};
+        };
+        Shell* group = nullptr;
+        for (Id i = 0; i < mesh.indices.size(); i += 3) {
+            if (!material.empty() && material[mesh.indices[i] * 4] != 4) continue;
+            const auto a = vertex(i), b = vertex(i + 1), c = vertex(i + 2);
+            if (!group || group->triangles.size() >= 64) {
+                group = &shells.emplace_back();
+                group->bounds = {a, a};
+            }
+            group->triangles.push_back({a, b, c, false});
+            for (auto v : {a, b, c}) {
+                group->bounds.min = Vector3Min(group->bounds.min, v);
+                group->bounds.max = Vector3Max(group->bounds.max, v);
+            }
+        }
+    };
+    for (const auto& batch : boundaries) add(batch.surface, {});
+    for (const auto& batch : meshes.terraces) add(batch.surface, batch.material);
+}
+
 struct BuildingAudit {
     int invalid{}, unsupported{}, overlaps{}, circulation{}, inaccessible{};
     bool good() const { return !(invalid || unsupported || overlaps || circulation || inaccessible); }

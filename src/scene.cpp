@@ -309,7 +309,7 @@ bool TerrainScene::rebuild(terrain::Seed seed) try {
     std::vector<roads::RoadMesh> road_data;
     terrain::Section stair_data;
     parcels::Meshes development;
-    std::vector<buildings::Batch> architecture, volumes;
+    std::vector<buildings::Batch> architecture, volumes, boundaries;
     if (surface) {
         const double built = GetTime();
         road_data = roads::extract_roads(*surface, data);
@@ -323,6 +323,7 @@ bool TerrainScene::rebuild(terrain::Seed seed) try {
                 auto& field = surface->field;
                 field.build(*local, seed);
                 buildings::shade_pads(development.mask, *field.development(), *field.architecture());
+                boundaries = buildings::build_boundaries(*field.architecture());
                 const auto& lots = field.architecture()->lots;
                 for (roads::Id i = 0; i < lots.size(); i++) {
                     const auto& site = field.development()->sites[i];
@@ -348,7 +349,8 @@ bool TerrainScene::rebuild(terrain::Seed seed) try {
         water(region.land.empty() ? 0 : 1);
     std::vector<Part> parts(data.size()), streets(road_data.size()),
         steps(stair_data.indices.empty() ? 0 : 1), comparison, sites(development.terraces.size()),
-        proxies(development.proxies.size()), buildings(architecture.size()), massing(volumes.size());
+        fences(boundaries.size()), proxies(development.proxies.size()), buildings(architecture.size()),
+        massing(volumes.size());
     int triangles = 0, road_triangles = 0;
     const double upload = GetTime();
     for (std::size_t i = 0; i < parts.size(); ++i) {
@@ -378,7 +380,9 @@ bool TerrainScene::rebuild(terrain::Seed seed) try {
         }
         return true;
     };
-    if (!upload_batches(development.terraces, sites, triangles) ||
+    int boundary_triangles = 0;
+    if (!upload_buildings(boundaries, fences, boundary_triangles) ||
+        !upload_batches(development.terraces, sites, triangles) ||
         !upload_batches(development.proxies, proxies, proxy_triangles) ||
         !upload_buildings(architecture, buildings, building_triangles) ||
         !upload_buildings(volumes, massing, massing_triangles))
@@ -420,8 +424,9 @@ bool TerrainScene::rebuild(terrain::Seed seed) try {
     proxies_.swap(proxies);
     buildings_.swap(buildings);
     massing_.swap(massing);
-    massing_triangles_ = massing_triangles;
-    building_triangles_ = building_triangles;
+    boundaries_.swap(fences);
+    massing_triangles_ = massing_triangles + boundary_triangles;
+    building_triangles_ = building_triangles + boundary_triangles;
     proxy_triangles_ = proxy_triangles;
     local_ = std::move(local);
     comparison_.swap(comparison);
@@ -695,6 +700,7 @@ void TerrainScene::draw(const View& view, TerrainDisplay display) const {
             if (field().architecture()) {
                 SetShaderValue(architecture_.shader, building_eye_, &view.position, SHADER_UNIFORM_VEC3);
                 SetShaderValue(architecture_.shader, building_coast_, &coast, SHADER_UNIFORM_INT);
+                for (auto& part : boundaries_) DrawMesh(part.mesh, architecture_, MatrixIdentity());
                 for (auto& part : detailed_ ? buildings_ : massing_)
                     DrawMesh(part.mesh, architecture_, MatrixIdentity());
             }

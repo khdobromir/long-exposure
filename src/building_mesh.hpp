@@ -17,5 +17,6 @@ struct Builder {
               float repeats = 1, float top = -1) const;
 };
 
+void enclose(Layout& layout, const terrain::Field& field, const streets::District& district, terrain::Seed seed);
 void facades(const Builder& builder);
 } // namespace buildings

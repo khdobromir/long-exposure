@@ -37,6 +37,7 @@ struct Building {
     terrain::Seed seed{};
     std::array<bool, 4> sheltered{};
     Rect balcony{};
+    std::array<bool, 2> flush_corner{};
     float variation(unsigned channel) const {
         return streets::variation(seed + channel, {static_cast<float>(site >> 32),
                                                    static_cast<float>(static_cast<unsigned>(site))});
@@ -82,22 +83,39 @@ struct Building {
         if (access.width() > 0) visit(access, deck(), height());
     }
 };
-struct Layout {
-    std::vector<Building> lots; // Same order as Plan::sites, including open sites.
-    int gaps{}, rim_openings{};
-};
-
-Layout compose(const terrain::Field& field, const streets::District& district, terrain::Seed seed);
-void shade_pads(std::span<Color> mask, const parcels::Plan& plan, const Layout& layout);
 // Append only. The shader receives the same ordinal in the colour alpha byte.
 enum class Finish : unsigned char {
 #include "finishes.inc"
 };
+
+// The axis follows the base. Rail openings are visual, with one continuous contact envelope.
+struct Boundary {
+    Vector2 a, b;
+    float low, high, height, half;
+    Finish finish;
+    Color color;
+};
+
+struct Layout {
+    std::vector<Building> lots; // Same order as Plan::sites, including open sites.
+    std::vector<Boundary> boundaries;
+    std::vector<std::vector<roads::Id>> bins;
+    int gaps{}, rim_openings{};
+
+    std::span<const roads::Id> near(const parcels::Plan& plan, Vector2 p) const {
+        if (!plan.map.grid.contains(p.x, p.y)) return {};
+        return bins[static_cast<roads::Id>(plan.bin(p))];
+    }
+};
+
+Layout compose(const terrain::Field& field, const streets::District& district, terrain::Seed seed);
+void shade_pads(std::span<Color> mask, const parcels::Plan& plan, const Layout& layout);
 struct Batch {
     terrain::Section surface;
     std::vector<Color> colors;
     std::vector<float> uv;
 };
+std::vector<Batch> build_boundaries(const Layout& layout);
 void append(std::vector<Batch>& batches, const parcels::Site& site, const Building& building,
             bool detailed = true);
 } // namespace buildings
