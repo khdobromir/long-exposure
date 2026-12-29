@@ -1,6 +1,6 @@
 # Buildings on the hillside
 
-Use `--buildings --seed 42` to explore the district alone. The default [coastal scene](COAST.md) uses the same buildings. Press H to see the same sites as plain massing and again to restore their facades. N clears the buildings, property walls and stair guards to reveal the terraces. M shows the full candidate volumes and returns to the previous layer. Only the architectural layer has building collision. F3 reports the nearest frontage, dimensions, door coordinates, storeys and roof, or the reason for an open site. L includes rejected land proposals. See the [controls](../README.md#controls) for the other comparisons.
+Use `--buildings --seed 42` to explore the district alone. The default [coastal scene](COAST.md) uses the same buildings. Press H to see the same sites as plain massing and again to restore their facades. Both H views keep [street infrastructure](INFRASTRUCTURE.md), including the service brackets on upper walls. N clears the entire built layer to reveal the terraces. M shows the full candidate volumes and returns to the previous layer. Only the architectural layer has building collision. F3 reports the nearest frontage, dimensions, door coordinates, storeys and roof, or the reason for an open site. L includes rejected land proposals. See the [controls](../README.md#controls) for the other comparisons.
 
 ## From plot to silhouette
 
@@ -45,7 +45,7 @@ Houses can have a balcony on the first upper floor if the gate and entrance cano
 
 Each stair edge follows the actual flights and level landings. Bank height and a stable position sample choose between a low sill, a capped wall and a rail. The side facing an entrance breaks at the landing. A pair of short stone returns can continue from there to the gate. The original walking line, stair contact and gate widths stay fixed.
 
-After massing, two views along the longest stair project a band toward the channel. The generator compares its height at nearby corners with optional balconies, downpipes and private walls. It can omit a projection, lower a screen or use an open guard above a drop. The approximation does not guarantee visibility. Both surveys test mesh triangles including the gaps between rail bars. The contact model instead treats each rail as a continuous barrier in walking and flight. H retains the boundaries. N and M hide them and disable their contact.
+After massing, two views along the longest stair project a band toward the channel. The generator compares its height at nearby corners with optional balconies, downpipes and private walls. It can omit a projection, lower a screen or use an open guard above a drop. The approximation does not guarantee visibility. Both surveys test mesh triangles including the gaps between rail bars. The contact model instead treats each rail as a continuous barrier in walking and flight. At a stair entrance the short masonry returns reach the outer faces of the actual guards. The clear gap follows the gate width. H retains the boundaries. N and M hide them and disable their contact.
 
 ## Geometry and contact
 
@@ -61,7 +61,7 @@ The field shares a read-only layout. The renderer owns separate static indexed b
 
 Build [building-metrics](../tests/building_metrics.cpp) in Release using the [README commands](../README.md#graphics-checks-and-limitations). The optional bounds are inclusive and default to 24 and 55. Invalid arguments return 2. A failed district returns 1. Audits check the parcel ID, oriented extents including projections, protected land, platform support, other approaches and structures, gate alignment, floor-relative glazing, balcony doors and clearance, mesh indexing, winding, top height and projected roof area. A simulated observer walks to each door from the street and back. The separate [parcel survey](PARCELS.md#survey-results) checks the underlying gates, retaining edges and routes.
 
-Seeds 0–135 and 300–311 produced 39,459 buildings on 40,052 sites. The remaining 593 were view gaps. All 148 districts passed. Repeating 24–55, 67 and 305 reproduced every non-timing column. These results cover a finite sample in one build environment.
+Seeds 0–135 and 300–311 produced 39,459 buildings on 40,052 sites. The remaining 593 were view gaps. All 148 districts passed. Repeating seeds 8, 22, 29, 42, 67, 103, 110, 122 and 305 reproduced every non-timing column. These results cover a finite sample in one build environment.
 
 | Measure | Seed 42 | District mean |
 | --- | ---: | ---: |
@@ -78,18 +78,22 @@ Coverage uses ground floors and all private land including gardens and gaps. Fro
 
 ### Sightlines
 
-From 1.65 m above walking grade, cast towards X = −200 to 200 m in 10 m steps at Z = −165 m. Ground and preview checks use 499 intermediate samples. Architectural hits use actual triangles behind a bounds test. The low target is at Y = 2 m, the elevated one at 20 m. Sky uses an upward slope of 0.27. A partial opening admits the elevated ray while blocking the low one. Near counts low directions with clear ground and a structure hit within 15 m. Layers counts directions where a vertical fan sees roof surfaces of two or more distinct buildings first. The fan includes both targets and six steeper downward rays.
+From 1.65 m above walking grade, cast towards X = −200 to 200 m in 10 m steps at Z = −165 m. Ground and preview checks use 499 intermediate samples. Architectural hits use actual triangles behind a bounds test. The built case also tests street hardware and individual [wire envelopes](INFRASTRUCTURE.md#photographic-openings). The low target is at Y = 2 m, the elevated one at 20 m. Sky uses an upward slope of 0.27. A partial opening admits the elevated ray while blocking the low one. Near counts low directions with clear ground and a structure hit within 15 m. Layers counts directions where a vertical fan sees roof surfaces of two or more distinct buildings first. The fan includes both targets and six steeper downward rays.
 
 | Seed 42, directions out of 41 | Terraces | Preview | Built | Elevated | Sky | Near | Layers |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Rim | 41 | 7 | 7 | 24 | 41 | 0 | 0 |
-| Centre | 11 | 2 | 2 | 25 | 41 | 0 | 0 |
-| Long descent | 41 | 6 | 7 | 31 | 41 | 7 | 1 |
-| Intermediate landing | 41 | 4 | 6 | 31 | 41 | 0 | 2 |
+| Centre | 11 | 2 | 1 | 25 | 41 | 0 | 0 |
+| Long descent | 41 | 6 | 6 | 30 | 41 | 7 | 1 |
+| Intermediate landing | 41 | 4 | 3 | 30 | 40 | 0 | 2 |
 
-The survey follows the longest stair in each district. The mean rim count rose from 6.54 with previews to 10.36 with detailed buildings. The [terrain and terrace limits](PARCELS.md) still matter. Twelve seeds, including 8, 20, 41, 122 and 301, have no clear low targets from the centre even with bare terraces. A clear ray describes a direction through this district only.
+The survey follows the longest stair in each district. The mean rim count rose from 6.54 with previews to 8.99 with buildings and utilities. The same buildings with property boundaries alone admitted 10.36. These low targets sit on the plain in front of the tram avenue. The [water survey](COAST.md#visibility-and-checks) looks further downhill and uses its own landing station. The [terrain and terrace limits](PARCELS.md) still matter. Twelve seeds, including 8, 20, 41, 122 and 301, have no clear low targets from the centre even with bare terraces. A clear ray describes a direction through this district only.
+
+With street equipment, eleven viewpoints lost their last sampled low target. These were the centres on seeds 30, 31, 64, 77, 94 and 303, descents on 17, 76 and 134, and intermediate landings on 51 and 134. All retained elevated directions. On seed 134 the same pole intercepts a sightline from both stair positions. A lower bundle crosses another landing direction about 29 m away. On seed 42 the three lost landing directions meet pole assemblies 141–245 m away. The rooftops and channel remain visible between the lines.
 
 ### Cost
+
+The figures below describe the district with boundaries before overhead utilities. The current survey includes hardware and wire batches in the detailed counts. See [street infrastructure costs](INFRASTRUCTURE.md#cost) for the combined district.
 
 The detailed layer including yard walls and stair guards ranged from 302,750 to 487,738 triangles in 10–16 indexed batches. On seed 42 it uses 778,576 vertices and 387,526 triangles in 13 batches, about 28.9 MiB of arrays. One shared batch supplies 27,908 of those triangles. The resident H comparison adds 42,684 vertices and 21,188 triangles in one further batch. Layout storage is about 196 KiB. These estimates exclude driver and allocator overhead.
 
