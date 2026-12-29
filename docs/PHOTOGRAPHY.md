@@ -1,0 +1,23 @@
+# Photography
+
+Enter the viewfinder with **F**. You can still move or fly, choose a viewpoint and change the camera field of view with the usual controls. A quiet thirds grid and corner marks are presented over the ordinary view; they do not become part of the photograph.
+
+- **Up / Down:** shutter duration, from 1/1000 s to 8 s.
+- **Left / Right:** ISO (relative sensitivity 50–800).
+- **Space:** expose while composing. The observer remains at the exact starting pose while water, weather, the moving city and solar clock continue. Diagnostic geometry and transitions must be turned off.
+- **Backspace:** cancel an exposure or leave its review for the viewfinder. **Space** in review also returns to the viewfinder. **F** leaves the camera completely.
+- **Enter** in review: save the completed photograph once. The result is presented without compositional guides; it remains visible until returning to the viewfinder. The on-screen notebook records the location only after successful export.
+
+## What the camera actually measures
+
+The ordinary exploration renderer allocates no photographic framebuffers. On pressing the shutter, the camera allocates a floating-point scene color/depth target at the drawable size, preserving aspect up to 1920×1080, and two RGBA32F light-integral targets. These are transient. Every actual visible world frame is drawn into the scene target with no player interface. A ping-pong pass decodes the game's gamma-2.2 display signal to a linear representation, then adds `frame_light * actual_simulated_frame_duration` to the previous buffer. The weight of the last frame is clipped to the remaining shutter interval; stalled intervals use the same 100 ms bound as simulation. The same accumulated light is used for both live exposure preview and the final export.
+
+The preview applies automatic neutral-density compensation: divided by recorded time and multiplied by relative ISO gain (ISO 200 is unity). This lets the player make useful long exposures even in daytime without an extra aperture/ND-filter interface. It is not a calibrated real camera exposure meter. The source preserves values above one in the floating scene target, but materials already apply their display-oriented highlight shoulder and atmospheric grading. Therefore this is integration of rendered linear display light, not calibrated raw radiance. It samples actual frame positions, not an interpolation between endpoints; very fast lights can appear as separate dashes at a low frame rate. A shutter shorter than one rendered frame records that frame, never invents sub-frame motion. No artificial radial/motion blur or framebuffer screenshots replace the long exposure.
+
+When the shutter closes the image is encoded once to an 8-bit RGB(A) review target; the large scene and accumulator buffers are released. Nothing is written automatically. Saving reads back only the review target, vertically corrects its framebuffer orientation and writes a lossless PNG and a matching JSON sidecar. The pair is published from temporary files after both writes succeed. An unsaved review can be dismissed. No camera render target survives leaving camera mode.
+
+The photo directory is `photographs/` under the application's normal data directory (`$XDG_DATA_HOME/long-exposure` or `~/.local/share/long-exposure` on Linux, `%LOCALAPPDATA%/Long Exposure` on Windows). Each JSON file records the scene seed, start camera position/yaw/pitch/FOV, shutter, actual integrated seconds, number of frames, ISO/gain, dimensions, weather time, season, civil hour, whether dynamic lighting was enabled and local precipitation/cloud/wetness/fog at shutter opening. The existing display and simulation controls stay independent of these saved metadata.
+
+## Tests
+
+`photo-exposure-test` is display-free: all shutter choices across 24, 30, 60, 120, 144 and 240 Hz, exact end weights, nonfinite/paused intervals, long stalls, and relative sensitivity. `tests/photo_render_tests.cpp` additionally exercises the actual float framebuffers and exported PNG using a fifteen-frame moving light, asymmetric static colors and a deliberately bright UI layer. Its pixel checks reject images made from only the last frame, incorrectly gamma-space averaged light, vertical inversion, fabricated traces between samples, and inclusion of the UI. A second exposure verifies unequal frame weights and ISO gain against the actual exported pixels. Rendering tests require a real supported OpenGL context. Configure with `-DLE_GRAPHICS_TESTS=ON`, build `photo-render-test`, and run `ctest --test-dir build/debug -R photo-render --output-on-failure` (or the matching release path). The fixture creates its uniquely named PNG/JSON pairs under the build validation directory.
