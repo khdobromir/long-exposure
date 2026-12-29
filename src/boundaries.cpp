@@ -19,6 +19,8 @@ struct View {
     }
 };
 
+constexpr float guard_offset = .11f, guard_half = .105f;
+
 struct Streetscape {
     const terrain::Field& field;
     const parcels::Plan& plan;
@@ -48,7 +50,7 @@ struct Streetscape {
         return true;
     }
 
-    void yard(const Site& s, Building& b) const {
+    void yard(const Site& s, Building& b, float width) const {
         if (b.view_gap) return;
         for (auto view : views) {
             // Omit an optional projection if it cuts the water band beside a stair.
@@ -123,7 +125,8 @@ struct Streetscape {
             }
             if (!s.landing) continue;
             // Small returns flank the surveyed opening from the landing to the private steps.
-            const auto outer = s.at(opening + .1f * sign, -s.clearance + 1.39f);
+            const float outside = width / 2 + guard_offset + guard_half;
+            const auto outer = s.at(opening + .1f * sign, outside - s.clearance);
             const auto inner = s.at(opening + .1f * sign, Site::strip);
             const float low = field.ground(outer.x, outer.y), high = field.sample(inner.x, inner.y).height;
             if (std::abs(high - low) < 1.2f)
@@ -147,7 +150,7 @@ struct Streetscape {
         const float w = stair.width / 2;
         for (int side : {-1, 1}) {
             const float sign = static_cast<float>(side);
-            const float offset = sign * (w + .11f);
+            const float offset = sign * (w + guard_offset);
             const auto point = [&](float t) { return stair.at(t, offset); };
             for (int i = 0; i < stair.flights; ++i) {
                 const auto a = stair.begin(i), b = stair.end(i);
@@ -159,7 +162,7 @@ struct Streetscape {
                 const float h = guard ? .94f : high ? .86f + .42f * v : .26f + .21f * v;
                 const bool plaster = high && v > .64f;
                 const auto edge = [&](float from, float to) {
-                    add({point(from), point(to), stair.height(from), stair.height(to), h, .105f,
+                    add({point(from), point(to), stair.height(from), stair.height(to), h, guard_half,
                          guard     ? Finish::metal
                          : plaster ? Finish::rendered
                                    : Finish::masonry,
@@ -191,7 +194,10 @@ void enclose(Layout& layout, const terrain::Field& field, const streets::Distric
         for (auto p : {stair.at(stair.run() + 1), stair.at(.45f * stair.run())})
             town.views.push_back({p, field.ground(p.x, p.y) + tuning::eye});
     }
-    for (Id i = 0; i < plan.sites.size(); ++i) town.yard(plan.sites[i], layout.lots[i]);
+    for (Id i = 0; i < plan.sites.size(); ++i) {
+        const auto& site = plan.sites[i];
+        town.yard(site, layout.lots[i], district.graph.edges[site.edge].design.width);
+    }
     for (const auto& stair : district.stairs) town.flights(stair, seed);
 }
 } // namespace buildings

@@ -122,6 +122,23 @@ int main() {
                   "one owner per divider");
         }
     }
+    int joints = 0;
+    for (const auto& site : sites) {
+        if (!site.landing) continue;
+        const float width = district.graph.edges[site.edge].design.width;
+        for (auto id : layout.near(*field.development(), site.at(0, -site.clearance + width / 2))) {
+            const auto& wall = layout.boundaries[id];
+            if (wall.finish != Finish::masonry || wall.half != .087f) continue;
+            const auto end = site.local(wall.b);
+            if (std::abs(end.y - parcels::Site::strip) > .001f || std::abs(end.x) > 1) continue;
+            const auto start = site.local(wall.a);
+            check(std::abs(start.y + site.clearance - width / 2 - .215f) < .001f &&
+                      std::abs(start.x - site.gate.x) - wall.half >= site.gate.width / 2,
+                  "landing return meets the outside of the guard and clears the gate");
+            ++joints;
+        }
+    }
+    check(joints > 0, "sample landing returns");
     stairs(field, *std::ranges::max_element(district.stairs, {}, &streets::Stairway::run));
     for (roads::Id i = 0; i < sites.size(); ++i) {
         const auto& b = layout.lots[i];
