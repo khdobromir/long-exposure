@@ -110,6 +110,10 @@ foreach(asset IN LISTS sound_bank)
     configure_file("assets/audio/${asset}" "assets/audio/${asset}" COPYONLY)
 endforeach()
 
+foreach(asset IN ITEMS regular.ttf medium.ttf OFL.txt README.md)
+    configure_file("assets/type/${asset}" "assets/type/${asset}" COPYONLY)
+endforeach()
+
 install(TARGETS long-exposure RUNTIME DESTINATION .)
 install(DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/assets/" DESTINATION assets)
 install(FILES README.md DESTINATION .)

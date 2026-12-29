@@ -1,3 +1,4 @@
+#include "ui_text.hpp"
 #include "photography.hpp"
 
 #include <raylib.h>
@@ -288,8 +289,8 @@ void Camera::draw_overlay() const {
     const int bar_y = std::max(0, h - 63);
     DrawRectangle(0, bar_y, w, 63, dark);
     const char* status = reviewing() ? (saved_ ? "SAVED / REVIEW" : "REVIEW") : capturing() ? "EXPOSING" : "VIEWFINDER";
-    DrawText(status, 18, bar_y + 7, 17, ink);
-    DrawText(TextFormat("%s    ISO %d    %s", shutter_labels[static_cast<std::size_t>(shutter_)], iso(),
+    ui::text(status, 18, bar_y + 7, 17, ink);
+    ui::text(TextFormat("%s    ISO %d    %s", shutter_labels[static_cast<std::size_t>(shutter_)], iso(),
                         capturing() || reviewing() ? TextFormat("%d x %d   %u samples", width_, height_, samples())
                                                     : "Auto ND"),
              18, bar_y + 31, 16, ink);
@@ -302,18 +303,18 @@ void Camera::draw_overlay() const {
         : capturing() ? "BACKSPACE Cancel  |  F Exit"
         : "UP/DOWN Shutter  |  LEFT/RIGHT ISO  |  SPACE Shoot  |  F Exit";
     int hint_size = 15;
-    int hints = MeasureText(controls, hint_size);
+    int hints = ui::measure(controls, hint_size);
     if (hints > w - 260 && composing()) {
         controls = "ARROWS Adjust  |  SPACE Shoot  |  F Exit";
-        hint_size = 14; hints = MeasureText(controls, hint_size);
+        hint_size = 14; hints = ui::measure(controls, hint_size);
     }
     if (hints <= w - 260)
-        DrawText(controls, w - hints - 18, bar_y + 36, hint_size, ink);
+        ui::text(controls, w - hints - 18, bar_y + 36, hint_size, ink);
     if (!message_.empty()) {
         const int size = 16, pad = 12;
-        const int text_w = MeasureText(message_.c_str(), size);
+        const int text_w = ui::measure(message_.c_str(), size);
         DrawRectangle(14, 14, std::min(w - 14, text_w + 2 * pad), size + 2 * pad, dark);
-        DrawText(message_.c_str(), 14 + pad, 14 + pad, size, ink);
+        ui::text(message_.c_str(), 14 + pad, 14 + pad, size, ink);
     }
 }
 

@@ -1,3 +1,4 @@
+#include "ui_text.hpp"
 #include "gallery.hpp"
 
 #include <algorithm>
@@ -67,11 +68,11 @@ void Gallery::draw() const {
     const int w = GetScreenWidth(), h = GetScreenHeight();
     ClearBackground({10, 18, 22, 255});
     constexpr Color paper{231, 236, 228, 255}, soft{159, 180, 184, 255};
-    DrawText("PHOTOGRAPHS", 24, 15, 23, paper);
+    ui::text("PHOTOGRAPHS", 24, 15, 23, paper);
     if (paths_.empty() || !IsTextureValid(texture_)) {
         const char* message = paths_.empty() ? "No photographs yet. U Return, then F Camera." :
                                                "This photograph could not be opened.";
-        DrawText(message, std::max(16, (w - MeasureText(message, 22)) / 2), h / 2, 22, soft);
+        ui::text(message, std::max(16, (w - ui::measure(message, 22)) / 2), h / 2, 22, soft);
     } else {
         const float tw = static_cast<float>(texture_.width), th = static_cast<float>(texture_.height);
         const float canvas_w = static_cast<float>(std::max(1, w - 48));
@@ -81,12 +82,12 @@ void Gallery::draw() const {
         DrawTexturePro(texture_, {0, 0, tw, th}, {(static_cast<float>(w) - dw) * .5f,
             54.f + (canvas_h - dh) * .5f, dw, dh}, {}, 0, WHITE);
         const auto filename = utf8(paths_[selected_].filename());
-        DrawText(filename.c_str(), 24, h - 42, 16, soft);
+        ui::text(filename.c_str(), 24, h - 42, 16, soft);
         const char* position = TextFormat("%zu / %zu   %d x %d", selected_ + 1, paths_.size(),
                                          texture_.width, texture_.height);
-        DrawText(position, std::max(24, w - 24 - MeasureText(position, 16)), 22, 16, paper);
+        ui::text(position, std::max(24, w - 24 - ui::measure(position, 16)), 22, 16, paper);
     }
     const char* controls = "LEFT / RIGHT  Browse     U  Return";
-    DrawText(controls, std::max(16, w - 24 - MeasureText(controls, 17)), h - 42, 17, paper);
+    ui::text(controls, std::max(16, w - 24 - ui::measure(controls, 17)), h - 42, 17, paper);
 }
 } // namespace photography

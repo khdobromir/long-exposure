@@ -1,3 +1,4 @@
+#include "ui_text.hpp"
 #include "scene.hpp"
 #include "climate.hpp"
 #include "journal.hpp"
@@ -59,7 +60,7 @@ void draw_legend(const TerrainScene& scene, TerrainDisplay display) {
     int y = GetScreenHeight() - 52;
     const auto item = [&](int x, Color swatch, const char* text) {
         DrawRectangle(x, y + 11, 16, 16, swatch);
-        DrawText(text, x + 24, y + 10, 18, ink);
+        ui::text(text, x + 24, y + 10, 18, ink);
     };
     if (scene.field().development() && (display.parcel != ParcelMode::off || scene.preview())) {
         constexpr const char* labels[]{
@@ -73,18 +74,18 @@ void draw_legend(const TerrainScene& scene, TerrainDisplay display) {
             ("Rejected    /    Orange  space    Red  taken    Purple  access    Wine  relief    Lime  gap    "
              "Yellow  bend")};
         auto text = labels[static_cast<int>(display.parcel)];
-        DrawRectangle(14, y, MeasureText(text, 17) + 24, 38, {23, 33, 45, 218});
-        DrawText(text, 26, y + 10, 17, ink);
+        DrawRectangle(14, y, ui::measure(text, 17) + 24, 38, {23, 33, 45, 218});
+        ui::text(text, 26, y + 10, 17, ink);
         y -= 42;
     }
     if (scene.streets() && (scene.comparing() || display.road != RoadMode::final)) {
         const auto bar = [&](int width) { DrawRectangle(14, y, width, 38, {23, 33, 45, 218}); };
         if (scene.comparing()) {
             bar(360);
-            DrawText("Original terrain   /   F10  Restore scene", 26, y + 10, 18, ink);
+            ui::text("Original terrain   /   F10  Restore scene", 26, y + 10, 18, ink);
         } else if (display.road == RoadMode::grade) {
             bar(572);
-            DrawText("Road grade", 26, y + 10, 18, ink);
+            ui::text("Road grade", 26, y + 10, 18, ink);
             item(156, {59, 222, 140, 255}, "<5%");
             item(246, {255, 219, 59, 255}, "5-8%");
             item(348, {255, 125, 36, 255}, "8-12%");
@@ -110,10 +111,10 @@ void draw_legend(const TerrainScene& scene, TerrainDisplay display) {
                 bar(402);
                 DrawCircle(34, y + 19, 8, WHITE);
                 DrawCircle(34, y + 19, 4, {23, 33, 45, 255});
-                DrawText("Junction", 50, y + 10, 18, ink);
+                ui::text("Junction", 50, y + 10, 18, ink);
                 item(156, WHITE, "End");
                 DrawCircle(258, y + 19, 6, {255, 201, 97, 255});
-                DrawText("Via", 275, y + 10, 18, ink);
+                ui::text("Via", 275, y + 10, 18, ink);
             }
         } else {
             bar(display.road >= RoadMode::orientation ? 622 : 316);
@@ -175,18 +176,18 @@ void draw_stats(const Pacing& pacing, const FrameHistory& frames, const Observer
         const auto p = view.position;
         const auto gates = scene->approaches();
         DrawRectangle(14, 404, 540, 98, {23, 33, 45, 218});
-        DrawText(TextFormat("%s   Sea 0 m    Grid 1 / 5 / 15 / 30 / 60 m", p.z >= -200 ? "District"
+        ui::text(TextFormat("%s   Sea 0 m    Grid 1 / 5 / 15 / 30 / 60 m", p.z >= -200 ? "District"
                                                                            : p.z >= coast::quay(p.x)
                                                                                ? "Quay"
                                                                                : "Channel"),
                  26, 412, 16, ink);
-        DrawText(TextFormat("Coast %.1f ms    Land %d    Water %d triangles", scene->timings().regional,
+        ui::text(TextFormat("Coast %.1f ms    Land %d    Water %d triangles", scene->timings().regional,
                             scene->landscape_triangles(), scene->water_triangles()),
                  26, 434, 16, ink);
-        DrawText(TextFormat("Quay paths X %.1f / %.1f    C  District only", gates.x, gates.y), 26, 456, 16,
+        ui::text(TextFormat("Quay paths X %.1f / %.1f    C  District only", gates.x, gates.y), 26, 456, 16,
                  GOLD);
         auto look = scene->lookout();
-        DrawText(TextFormat("Lookout %.0f, %.0f    Basin 120, -210", look.x, look.y), 26, 478, 16, ink);
+        ui::text(TextFormat("Lookout %.0f, %.0f    Basin 120, -210", look.x, look.y), 26, 478, 16, ink);
     }
     DrawRectangle(14, 14, 540,
                   streets     ? (scene->field().architecture() ? 386
@@ -196,23 +197,23 @@ void draw_stats(const Pacing& pacing, const FrameHistory& frames, const Observer
                   : triangles ? 124
                               : 58,
                   {23, 33, 45, 218});
-    DrawText(TextFormat("%d FPS   %.2f ms   avg %.2f   p95 %.2f", GetFPS(), GetFrameTime() * 1000,
+    ui::text(TextFormat("%d FPS   %.2f ms   avg %.2f   p95 %.2f", GetFPS(), GetFrameTime() * 1000,
                         frames.average(), frames.p95()),
              26, 23, 17, ink);
     const char* mode = pacing.benchmark ? "BENCHMARK / uncapped" : TextFormat("limit %d FPS", pacing.limit());
-    DrawText(TextFormat("VSync %s    %s", pacing.vsync() ? "on" : "off", mode), 26, 45, 17,
+    ui::text(TextFormat("VSync %s    %s", pacing.vsync() ? "on" : "off", mode), 26, 45, 17,
              pacing.benchmark ? GOLD : ink);
     if (!scene && !triangles) {
-        DrawText("Reference", 430, 45, 17, ink);
+        ui::text("Reference", 430, 45, 17, ink);
         return;
     }
-    DrawText(TextFormat("%s    XYZ  %.2f   %.2f   %.2f m", observer.aerial() ? "Aerial" : "Ground",
+    ui::text(TextFormat("%s    XYZ  %.2f   %.2f   %.2f m", observer.aerial() ? "Aerial" : "Ground",
                         view.position.x, view.position.y, view.position.z),
              26, 67, 17, ink);
-    DrawText(TextFormat("Yaw %.1f    Pitch %.1f    vFOV %.1f", view.yaw, view.pitch, view.fov), 26, 89, 17,
+    ui::text(TextFormat("Yaw %.1f    Pitch %.1f    vFOV %.1f", view.yaw, view.pitch, view.fov), 26, 89, 17,
              ink);
     if (!scene) {
-        DrawText(TextFormat("%.2f m/s    %d triangles    1 graybox mesh", observer.speed(), triangles), 26,
+        ui::text(TextFormat("%.2f m/s    %d triangles    1 graybox mesh", observer.speed(), triangles), 26,
                  111, 17, ink);
         return;
     }
@@ -220,7 +221,7 @@ void draw_stats(const Pacing& pacing, const FrameHistory& frames, const Observer
     const auto ground = scene->field().sample(view.position.x, view.position.z);
     const auto floor = scene->field().ground(view.position.x, view.position.z);
     const auto timing = scene->timings();
-    DrawText(TextFormat("%s   Seed %u   %s%s%s",
+    ui::text(TextFormat("%s   Seed %u   %s%s%s",
                         scene->field().architecture()  ? (scene->detailed() ? "Buildings" : "Massing")
                         : scene->field().development() ? "Parcels"
                         : streets                      ? (scene->district() ? "Streets" : "Roads")
@@ -228,7 +229,7 @@ void draw_stats(const Pacing& pacing, const FrameHistory& frames, const Observer
                         static_cast<unsigned>(scene->seed()), modes[static_cast<int>(display.mode)],
                         display.contours ? " + lines" : "", display.features ? " + controls" : ""),
              26, 111, 17, ink);
-    DrawText(TextFormat("Ground %.2f m   AGL %.2f m   %.1f%% (%.1f deg)", floor, view.position.y - floor,
+    ui::text(TextFormat("Ground %.2f m   AGL %.2f m   %.1f%% (%.1f deg)", floor, view.position.y - floor,
                         ground.grade() * 100, std::atan(ground.grade()) * RAD2DEG),
              26, 133, 17, ink);
     if (streets) {
@@ -240,36 +241,36 @@ void draw_stats(const Pacing& pacing, const FrameHistory& frames, const Observer
         constexpr const char* classes[]{"Tram", "Collector", "Residential", "Local",
                                         "Lane", "Passage",   "Stairs"};
 
-        DrawText(TextFormat("%.2f m/s    %zu nodes    %zu edges    %.0f m    loops %d", observer.speed(),
+        ui::text(TextFormat("%.2f m/s    %zu nodes    %zu edges    %.0f m    loops %d", observer.speed(),
                             g.nodes.size(), g.edges.size(), g.length(),
                             static_cast<int>(g.edges.size()) - static_cast<int>(g.nodes.size()) +
                                 scene->components()),
                  26, 155, 17, ink);
         if (auto d = scene->district()) {
-            DrawText(TextFormat("%d local routes   %zu links   %zu stairs   %d unresolved", d->streets,
+            ui::text(TextFormat("%d local routes   %zu links   %zu stairs   %d unresolved", d->streets,
                                 d->shortcuts.size(), d->stairs.size(), streets->unresolved()),
                      26, 177, 17, streets->unresolved() ? GOLD : ink);
         } else {
             std::array<int, 3> counts{};
             for (const auto& edge : g.edges)
                 ++counts[static_cast<std::size_t>(edge.kind)];
-            DrawText(TextFormat("T/C/R   %d / %d / %d    components %d    unresolved %d", counts[0],
+            ui::text(TextFormat("T/C/R   %d / %d / %d    components %d    unresolved %d", counts[0],
                                 counts[1], counts[2], scene->components(), streets->unresolved()),
                      26, 177, 17, streets->unresolved() ? GOLD : ink);
         }
-        DrawText(TextFormat("%d triangles   %d road + shoulder    %d batches", scene->triangles(),
+        ui::text(TextFormat("%d triangles   %d road + shoulder    %d batches", scene->triangles(),
                             scene->road_triangles(), scene->sections()),
                  26, 199, 17, ink);
-        DrawText(TextFormat("ms    Roads %.1f    Earthwork %.1f    %s %.1f", planning, timing.integration,
+        ui::text(TextFormat("ms    Roads %.1f    Earthwork %.1f    %s %.1f", planning, timing.integration,
                             scene->field().development() ? "Roads + sites" : "Road mesh", timing.road_mesh),
                  26, 221, 17, ink);
-        DrawText(TextFormat("ms    Terrain %.1f    Mesh %.1f    Upload %.1f    All %.1f", timing.generation,
+        ui::text(TextFormat("ms    Terrain %.1f    Mesh %.1f    Upload %.1f    All %.1f", timing.generation,
                             timing.construction, timing.upload, timing.total),
                  26, 243, 17, ink);
         const auto near = roads::nearest(g, {view.position.x, view.position.z});
         if (near.edge != roads::missing) {
             const auto& road = g.edges[near.edge];
-            DrawText(TextFormat("%s   %.1f m wide    %.1f%% grade    %.1f m to axis",
+            ui::text(TextFormat("%s   %.1f m wide    %.1f%% grade    %.1f m to axis",
                                 classes[static_cast<std::size_t>(road.kind)], road.design.width,
                                 100 * std::abs(near.grade), near.distance),
                      26, 265, 17, {255, 221, 143, 255});
@@ -291,39 +292,39 @@ void draw_stats(const Pacing& pacing, const FrameHistory& frames, const Observer
                 const auto& b = layout->lots[nearest];
                 const auto& site = plan->sites[nearest];
                 const auto door = site.at(site.gate.x, b.base.front);
-                DrawText(TextFormat("%zu built   %d view gaps   %d/41 rim   N  Plots   B  Streets",
+                ui::text(TextFormat("%zu built   %d view gaps   %d/41 rim   N  Plots   B  Streets",
                                     plan->sites.size() - static_cast<std::size_t>(layout->gaps), layout->gaps,
                                     layout->rim_openings),
                          26, 309, 16, ink);
                 if (b.view_gap)
-                    DrawText("Nearest site left open for a view", 26, 331, 16, GOLD);
+                    ui::text("Nearest site left open for a view", 26, 331, 16, GOLD);
                 else
-                    DrawText(TextFormat("%s   %dF   %s   %.1f x %.1f m   Door %.1f, %.1f",
+                    ui::text(TextFormat("%s   %dF   %s   %.1f x %.1f m   Door %.1f, %.1f",
                                         buildings::families[static_cast<int>(b.family)], b.floors,
                                         buildings::roofs[static_cast<int>(b.roof)], b.base.width(),
                                         b.base.depth(), door.x, door.y),
                              26, 331, 16, GOLD);
-                DrawText("Nearest frontage    L  Layers    M  Preview", 26, 353, 16, ink);
+                ui::text("Nearest frontage    L  Layers    M  Preview", 26, 353, 16, ink);
             } else if (plan)
-                DrawText(TextFormat("%zu sites    %zu regions    B  Streets    L  Layers    M  Preview",
+                ui::text(TextFormat("%zu sites    %zu regions    B  Streets    L  Layers    M  Preview",
                                     plan->sites.size(), plan->map.regions.size()),
                          26, 309, 16, ink);
             else
-                DrawText(scene->primary_only() ? "P  Return to district" : "B  Restore parcels", 26, 309, 16,
+                ui::text(scene->primary_only() ? "P  Return to district" : "B  Restore parcels", 26, 309, 16,
                          ink);
         }
-        DrawText(scene->district()       ? "F9  Views    P  Primary roads    F10  Terrain"
+        ui::text(scene->district()       ? "F9  Views    P  Primary roads    F10  Terrain"
                  : scene->primary_only() ? "F9  Views    P  Restore    F10  Terrain"
                                          : "F9  Road view      F10  Original terrain",
                  26, 287, 17, ink);
         return;
     }
-    DrawText(TextFormat("%.0f x %.0f m   %d x %d samples   %.2f m/s", grid.half_x() * 2, grid.half_z() * 2,
+    ui::text(TextFormat("%.0f x %.0f m   %d x %d samples   %.2f m/s", grid.half_x() * 2, grid.half_z() * 2,
                         grid.nx + 1, grid.nz + 1, observer.speed()),
              26, 155, 17, ink);
-    DrawText(TextFormat("%d triangles   %d sections", scene->triangles(), scene->sections()), 26, 177, 17,
+    ui::text(TextFormat("%d triangles   %d sections", scene->triangles(), scene->sections()), 26, 177, 17,
              ink);
-    DrawText(TextFormat("ms    Generate %.2f    Mesh %.2f    Upload %.2f", timing.generation,
+    ui::text(TextFormat("ms    Generate %.2f    Mesh %.2f    Upload %.2f", timing.generation,
                         timing.construction, timing.upload),
              26, 199, 17, ink);
 }
@@ -375,8 +376,8 @@ void draw_notebook(const journal::Notebook& notebook, const View& view) {
     const int y = std::max(12, GetScreenHeight() / 2 - 182);
     DrawRectangle(x, y, width, 365, {16, 29, 34, 240});
     DrawRectangleLines(x, y, width, 365, {130, 176, 176, 150});
-    DrawText("FIELD NOTES", x + 20, y + 18, 24, paper);
-    DrawText(TextFormat("%d places observed, %d photographed", notebook.visited(), notebook.photographed()),
+    ui::text("FIELD NOTES", x + 20, y + 18, 24, paper);
+    ui::text(TextFormat("%d places observed, %d photographed", notebook.visited(), notebook.photographed()),
              x + 20, y + 49, 17, soft);
     int line = y + 82;
     for (const auto& entry : notebook.entries()) {
@@ -384,13 +385,13 @@ void draw_notebook(const journal::Notebook& notebook, const View& view) {
         const auto& spot = entry.spot;
         const float dx = spot.ground.x - view.position.x, dz = spot.ground.z - view.position.z;
         DrawCircle(x + 24, line + 8, 4, entry.photographed ? GOLD : entry.visited ? paper : soft);
-        DrawText(spot.title.data(), x + 40, line, 18, paper);
+        ui::text(spot.title.data(), x + 40, line, 18, paper);
         const auto status = entry.photographed ? "Photo recorded" : entry.visited ?
             TextFormat("Observed  %.0f m  (%+.0f, %+.0f)", std::hypot(dx, dz), spot.ground.x, spot.ground.z) : spot.hint.data();
-        DrawText(status, x + 40, line + 22, 14, soft);
+        ui::text(status, x + 40, line + 22, 14, soft);
         line += 47;
     }
-    DrawText("J  close  |  Gold: photographed   Pale: observed", x + 20, y + 335, 14, soft);
+    ui::text("J  close  |  Gold: photographed   Pale: observed", x + 20, y + 335, 14, soft);
 }
 
 void draw_climate(const climate::System& clock, const climate::Sample& sample) {
@@ -401,18 +402,18 @@ void draw_climate(const climate::System& clock, const climate::Sample& sample) {
     if (x < 0 || y < 0) return;
     const int minutes = static_cast<int>(clock.hour() * 60) % (24 * 60);
     DrawRectangle(x, y, width, height, {23, 33, 45, 218});
-    DrawText(TextFormat("JST %02d:%02d    Day %03d    %s", minutes / 60, minutes % 60,
+    ui::text(TextFormat("JST %02d:%02d    Day %03d    %s", minutes / 60, minutes % 60,
                         static_cast<int>(clock.season_day()) + 1,
                         clock.day_rate() > 0 ? "Running" : "Held"), x + 12, y + 9, 17, ink);
-    DrawText(TextFormat("Cloud %d%%  Rain %d%%  Snow %d%%",
+    ui::text(TextFormat("Cloud %d%%  Rain %d%%  Snow %d%%",
                         static_cast<int>(sample.weather.cloud * 100),
                         static_cast<int>(sample.weather.rain * 100),
                         static_cast<int>(sample.weather.snow * 100)), x + 12, y + 32, 16, ink);
-    DrawText(TextFormat("Fog %d%%   Wet %d%%",
+    ui::text(TextFormat("Fog %d%%   Wet %d%%",
                         static_cast<int>(sample.weather.fog * 100),
                         static_cast<int>(sample.weather.wetness * 100)), x + 12, y + 53, 16, ink);
-    DrawText("T  Hold day    [ / ]  Hour", x + 12, y + 76, 16, GOLD);
-    DrawText(", / .  Season", x + 12, y + 95, 16, GOLD);
+    ui::text("T  Hold day    [ / ]  Hour", x + 12, y + 76, 16, GOLD);
+    ui::text(", / .  Season", x + 12, y + 95, 16, GOLD);
 }
 } // namespace
 
@@ -429,6 +430,7 @@ int main(int argc, char** argv) {
     }
     const Window window;
     if (!IsWindowReady()) return EXIT_FAILURE;
+    const ui::Typography typography;
     std::optional<ReferenceScene> reference;
     std::optional<CityScene> city;
     std::vector<BoundingBox> solids;
@@ -817,24 +819,24 @@ int main(int argc, char** argv) {
         else if (!gallery.active() && !camera.active() && notebook_current && discovery_seconds > 0) {
             const char* message = journal_save_failed ? "Location noted; could not save" :
                                                         "Location recorded  |  J  Field notes";
-            DrawText(message, GetScreenWidth() - MeasureText(message, 16) - 20, GetScreenHeight() - 32, 16,
+            ui::text(message, GetScreenWidth() - ui::measure(message, 16) - 20, GetScreenHeight() - 32, 16,
                      {232, 241, 238, 230});
         }
         if (camera.active()) camera.draw_overlay();
         if (controls_hint_seconds > 0 && terrain_scene && terrain_scene->built_scene() &&
             !camera.active() && !gallery.active() && !journal_open && !show_stats) {
             const char* message = "F  Viewfinder    J  Field notes    U  Photographs";
-            const int width = MeasureText(message, 16);
+            const int width = ui::measure(message, 16);
             DrawRectangle(GetScreenWidth()-width-40, 16, width+24, 30, {16,29,34,170});
-            DrawText(message, GetScreenWidth()-width-28, 23, 16, {232,241,238,240});
+            ui::text(message, GetScreenWidth()-width-28, 23, 16, {232,241,238,240});
         }
         if (audio_notice > 0) {
             const char* msg = !sound.available() ? "Audio unavailable" : sound.muted() ? "Sound muted" :
                 TextFormat("Sound %d%%", static_cast<int>(sound.volume() * 100.f));
-            DrawText(msg, 20, GetScreenHeight() - 34, 18, WHITE);
+            ui::text(msg, 20, GetScreenHeight() - 34, 18, WHITE);
         }
         if (!reference && !capture)
-            DrawText("F1  Resume exploration", GetScreenWidth() - 260, GetScreenHeight() - 40, 20, WHITE);
+            ui::text("F1  Resume exploration", GetScreenWidth() - 260, GetScreenHeight() - 40, 20, WHITE);
         EndDrawing();
     }
     save_notebook();
