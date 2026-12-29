@@ -97,6 +97,8 @@ On seed 67, sample the walking surface every 0.5 m along both paved edges of the
 
 The [terrain shader](../assets/shaders/terrain.frag) combines the original road bands with three byte-encoded insets and a signed lateral offset in units of path half-width. Interpolate the offset before taking its absolute value, cap the ends radially and stop concrete at the public verge. Only vehicle branches interrupt the gutter and white stripe. Their asphalt meets the actual paved edge. Private approaches shade the ground before the street pass. Muted asphalt, lighter lanes and pale concrete distinguish routes without adding centre lines. Stair decks share one draw batch. F9 grades mark the stepped section as steep, including its landings. Cut/fill hides the deck to expose the foundation. The F3 ground height follows walking contact while its slope comes from the triangle underneath.
 
+A pedestrian shortcut has a covered gutter on one side and lightly spaced transverse joints. Its normalized offset sets the lateral position of the grate. Negative station values in the existing paint coordinate carry distance along the shortcut. A collector owns that coordinate up to 1.5 m beyond the paved edge. The grate fades at the transition. Both quay paths use the same treatment in world coordinates. These marks add no steps or collision shapes.
+
 ## Determinism and cost
 
 Coordinate hashes at one-eighth-metre precision and separate seed offsets drive starts, side selection, lengths, pedestrian sites and tie breaks. Stable sorting and fixed fit order avoid global random state. Repeatability is scoped to one build environment.

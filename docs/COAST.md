@@ -27,6 +27,8 @@ The observer slides along the inside of the raised coping. The clearance test in
 
 Twenty-seven oriented ridges with different heights, widths and bearings form the maritime relief. Seeded coordinate offsets, smaller shoulders and rounded saddles join or separate them. A protected channel and oblique strait keep the port accessible by water. A graded valley behind two reclaimed benches supports clustered roof silhouettes, warehouses and a stack. The quay layout and main ridge bearings stay fixed across seeds. The opposite settlement has no collision or interiors.
 
+Regional relief uses the same smoothed lattice with bounded weighted interpolation. The fixed channel bed at X within ±400 m and Z from −330 to below −200 m bypasses relief noise. The district keeps its original interpolation and triangulation so rounding in distant scenery cannot affect routing or walking.
+
 ## Water, air and depth
 
 A static sheet extends to ±10.5 km. The mesh stores sampled depth, proximity to the quay and a shelf mask. [Water shading](../assets/shaders/water.frag) bends six directional waves with wind variation and filters their slopes using screen derivatives. The perturbed normal controls view-dependent sky color and specular light. The geometry stays level, so the waterline never opens under a wall. The reflection is approximate and omits individual buildings. There is no tide, simulation grid or extra scene pass. The double-precision clock advances with active simulation time. Integer phase rates meet again at 128 seconds.
