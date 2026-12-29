@@ -9,9 +9,9 @@ The aim is to reward observation. Find a frame between rooftops, wait for the li
 
 ## Exploring the prototype
 
-Start on the hillside overlooking the roofs, channel and islands. Follow the residential road down to the valley or climb toward the eastern spur. Look for [overhead wires](docs/INFRASTRUCTURE.md) branching to the houses, orange mirrors on blind corners and the long parallel contact wires above the tram avenue. On seed 42, take either path between the shops at X = −86 or 129.5 m toward negative Z. Follow the promenade around the basin to (120, −210) for a view across the water.
+Start on the hillside overlooking the roofs, channel and islands. Look down the long western staircase through [early-summer foliage](docs/VEGETATION.md). Follow the residential road down to the valley or climb toward the eastern spur. Look for [overhead wires](docs/INFRASTRUCTURE.md) branching to the houses, orange mirrors on blind corners and the long parallel contact wires above the tram avenue. On seed 42, take either path between the shops at X = −86 or 129.5 m toward negative Z. Follow the promenade around the basin to (120, −210) for a view across the water.
 
-The detailed district spans 400 × 400 metres. The waterfront adds 11–52 m on the channel side. Tab lets you fly out over the water. The [distant shores and islands](docs/COAST.md) are scenery. Press C to compare the district alone. Press H to hide or restore facade and roof details without moving the camera. Press N to see just the terraces. M temporarily replaces either view with plain, noncolliding development volumes. Use B to remove development, P to see primary roads and F10 to see the terrain before construction.
+The detailed district spans 400 × 400 metres. The waterfront adds 11–52 m on the channel side. Tab lets you fly out over the water. The [distant shores and islands](docs/COAST.md) are scenery. Press C to compare the district alone. Press H to hide or restore facade and roof details without moving the camera. Press G to compare the same view without vegetation. Press N to see just the terraces. M temporarily replaces either view with plain, noncolliding development volumes. Use B to remove development, P to see primary roads and F10 to see the terrain before construction.
 
 For a long descent on seed 42, follow the western road downhill to the local street near (−112, 56). Follow it east to (−92, 42) and take the concrete path toward the valley. Descend about 14 m in seven flights, past the capped walls and side gates. Turn around at the lower landing for a view up between the houses. F3 shows your coordinates in X, Y, Z order. The pairs here give X and Z in metres.
 
@@ -81,11 +81,12 @@ Windows is a secondary, unverified target. Use the same Ninja presets in a C++26
 | L | With parcels active, cycle regions, site types and boundaries, access and footprints, elevation, net cut/fill, walls, rejected proposals and off. L and F9 clear each other |
 | C | In `--coast`, hide or restore the surroundings. Returning restores a coastal position outside the smaller scene |
 | H | With buildings visible, compare [detailed facades](docs/BUILDINGS.md) and plain massing. Both keep walls, stair guards, street equipment, wires and collision |
+| G | With buildings visible, switch trees, garden plants, woodland, ground shading and trunk collision together |
 | N | In `--coast` or `--buildings`, switch between the built district and bare terraces, clearing previews |
-| M | With plots active, toggle diagnostic volumes. The preview hides buildings, boundaries and street infrastructure and disables their collision |
+| M | With plots active, toggle diagnostic volumes. The preview hides buildings, boundaries, street infrastructure and plants. Their collision is disabled |
 | B | In `--coast`, `--buildings` or `--parcels`, switch between plots and the same streets without development |
 | P | In `--coast`, `--buildings`, `--parcels` or `--streets`, compare primary roads and restore the previous district. B pauses on primary roads. P and B reset L and F9 |
-| F10 | In any network, compare with original terrain. C, H, B, P, F9, L, M and N pause until restored |
+| F10 | In any network, compare with original terrain. C, G, H, B, P, F9, L, M and N pause until restored |
 | F11 | Switch between windowed and fullscreen |
 | V | Toggle requested VSync outside benchmark mode (on initially); the normal cap remains active |
 | Esc or close window | Quit |
@@ -104,13 +105,13 @@ cmake --build --preset debug
 ctest --preset debug -V
 ```
 
-The ten display-free tests are joined by `render`, `render-parcels`, `render-buildings` and `render-coast`. They use hidden windows, load staged shaders from a different working directory and read real frames for all eight scenes including comparisons, seed changes and diagnostic volumes. Use `-DLE_GRAPHICS_TESTS=OFF` to return to display-free tests. Missing shaders must stop the corresponding scene from starting.
+The eleven display-free tests are joined by `render`, `render-parcels`, `render-buildings` and `render-coast`. They use hidden windows, load staged shaders from a different working directory and read real frames for all eight scenes including comparisons, seed changes and diagnostic volumes. Use `-DLE_GRAPHICS_TESTS=OFF` to return to display-free tests. Missing shaders must stop the corresponding scene from starting.
 
 For a terrain pass, inspect the plain and both ridges, cycle F2, toggle contours and features, then compare F5 and F6 from the same aerial position. Return with Tab and check 1.65 m above ground. In the road scene, compare the raw and refined bends with F9. Toggle F10 while airborne, then return to the saved walking view. The optional display-free surveys write CSV to stdout and failures to stderr.
 
 ```sh
 cmake --preset release
-cmake --build --preset release --target road-metrics street-metrics parcel-metrics building-metrics coast-metrics
+cmake --build --preset release --target road-metrics street-metrics parcel-metrics building-metrics coast-metrics vegetation-metrics
 out=build/validation/roads
 mkdir -p "$out"
 ./build/release/road-metrics 24 55 >"$out/road_metrics.csv" 2>"$out/road_metrics.log"
@@ -133,9 +134,13 @@ out=build/validation/coast
 mkdir -p "$out"
 ./build/release/coast-metrics 0 135 >"$out/districts.csv"
 ./build/release/coast-metrics 300 311 >"$out/sample.csv"
+out=build/validation/vegetation
+mkdir -p "$out"
+./build/release/vegetation-metrics 0 135 >"$out/districts.csv"
+./build/release/vegetation-metrics 300 311 >"$out/sample.csv"
 ```
 
-[Road metrics](docs/ROADS.md#validation) distinguish failed attempts, unavailable loops and invalid districts. [Streets and stairways](docs/STREETS.md) explains the inspection modes, how the network grows and how to interpret the accessibility measurements. [Parcels and terraces](docs/PARCELS.md) covers access, clipping, land accounting, visibility and the limits of the preview. [Buildings](docs/BUILDINGS.md) explains the architectural families, roof and collision geometry, sightlines and survey. [Coastal geography](docs/COAST.md) covers the waterfront, terrain seams and visibility across the channel. Use Release for timing. Debug builds with sanitizers can take several seconds per regeneration.
+[Road metrics](docs/ROADS.md#validation) distinguish failed attempts, unavailable loops and invalid districts. [Streets and stairways](docs/STREETS.md) explains the inspection modes, how the network grows and how to interpret the accessibility measurements. [Parcels and terraces](docs/PARCELS.md) covers access, clipping, land accounting, visibility and the limits of the preview. [Buildings](docs/BUILDINGS.md) explains the architectural families, roof and collision geometry, sightlines and survey. [Coastal geography](docs/COAST.md) covers the waterfront, terrain seams and visibility across the channel. [Vegetation](docs/VEGETATION.md) covers planting, trunk contact, visibility and the cost of the full scene. Use Release for timing. Debug builds with sanitizers can take several seconds per regeneration.
 
 For `--graybox`, walk the loop, slide along a plinth, try the wheel and reset, then fly over a roof and descend onto it. Tab back and verify the original view. Test F1, focus loss while moving, resize, F11, Esc and `./build/debug/long-exposure --reference`. Hide F3 for composition captures and keep validation files under `build/validation/graybox/`, not in source control.
 

@@ -37,7 +37,7 @@ The sky reconstructs a world direction from the same camera basis, aspect and ve
 
 For the built coast, the generator chooses a reset position from twelve points downhill from the terrace. Candidates need a clear walk from the terrace center. The generator ranks them by 21 approximate sightlines over the built lots. No parcel is removed. F3 still reports the separate district test toward the lower plain.
 
-Run [coast-metrics](../tests/coast_metrics.cpp) with the [Release commands](../README.md#graphics-checks-and-limitations). The survey checks matched boundary edges, triangles, channel clearance, routes, building access, both walks to the quay and the walk to the lookout. It samples ground and tests the triangles of buildings, retaining walls, property boundaries, stair guards, street hardware and individual [cable envelopes](INFRASTRUCTURE.md#photographic-openings) toward 41 points on the water at Z = −420 and 41 elevated targets at Y = 32, Z = −630. These measure openings through the foreground. Separately, 41 vertical slices through the regional mesh test water passages to Z = −1,300 and higher silhouettes behind earlier ridges in three depth bands. Counts describe directions, independent of camera crop.
+Run [coast-metrics](../tests/coast_metrics.cpp) with the [Release commands](../README.md#graphics-checks-and-limitations). The survey checks matched boundary edges, triangles, channel clearance, routes, building access, both walks to the quay and the walk to the lookout. It samples ground and tests the triangles of buildings, retaining walls, property boundaries, stair guards, street hardware, local [plants with masked foliage](VEGETATION.md#photographic-openings) and individual [cable envelopes](INFRASTRUCTURE.md#photographic-openings) toward 41 points on the water at Z = −420 and 41 elevated targets at Y = 32, Z = −630. These measure openings through the foreground. Separately, 41 vertical slices through the regional mesh test water passages to Z = −1,300 and higher silhouettes behind earlier ridges in three depth bands. Counts describe directions, independent of camera crop.
 
 In a massing survey over seeds 0–135 and 300–311 the selected lookout exposed 30–41 water targets. Some stairways were completely enclosed. On seed 42 the terrace center, rim, selected lookout, long descent, landing and basin exposed 26, 25, 40, 20, 18 and 41 respectively. Each seed had at least three open passage directions and at least 26 directions with overlapping relief.
 
@@ -47,7 +47,11 @@ Comparing against the earlier detailed buildings isolates several changes. On 68
 
 Adding street hardware and conductors preserved every lookout and elevated shore count across the 148 districts. Three water counts changed from the detailed district with walls. At the landing on seeds 51 and 66 a conductor reduced four directions to three. On the descent on 109 a pole reduced five to four. No opening lost its last direction.
 
+Adding vegetation preserved every water and opposite-shore count at all six stations across the same 148 districts. The stair landing here is at 45% of the run. The roof survey uses the middle landing. Regional crowns contribute to the distant silhouette and are outside the target paths in this sample.
+
 ## Cost
+
+These measurements isolate the coastal meshes before planting. See [vegetation costs](VEGETATION.md#cost) for the complete scene.
 
 The four land meshes, port and water add six static mesh submissions. Seed 42 adds 312,271 triangles and 6.9 MiB of vertex and index data before driver overhead. With plain building massing on a Ryzen 5 7430U, the 148-seed Release survey averaged 126 ms for regional generation and 411 ms for complete CPU construction, compared with 297 ms for the district alone. The p95 was 452 ms. Seeds 55, 102 and 305 exceeded 500 ms, with a maximum of 613 ms. Rebuilding is synchronous. F3 shows generation time and submitted triangles. GPU timings require a separate measurement.
 

@@ -41,6 +41,8 @@ Houses can have a balcony on the first upper floor if the gate and entrance cano
 
 ### Yards and landings
 
+[Garden planting](VEGETATION.md) follows the final house, gate, boundary and utility layout. Only the owning site may place plants on its pad. Garden choices leave view gaps, entrances and the path from gate to door clear.
+
 [Frontages](../src/boundaries.cpp) use the fitted pad, entrance, family and a stable site identity. The gate stays open. Short returns can follow a side passage when there is room beside the house. Local checks protect nearby approaches and give the lower site ID priority along a shared side. High cuts and gardens favour longer returns. Shops and apartment doors face open aprons. View gaps and ungraded banks remain open.
 
 Each stair edge follows the actual flights and level landings. Bank height and a stable position sample choose between a low sill, a capped wall and a rail. The side facing an entrance breaks at the landing. A pair of short stone returns can continue from there to the gate. The original walking line, stair contact and gate widths stay fixed.
@@ -61,7 +63,7 @@ The field shares a read-only layout. The renderer owns separate static indexed b
 
 Build [building-metrics](../tests/building_metrics.cpp) in Release using the [README commands](../README.md#graphics-checks-and-limitations). The optional bounds are inclusive and default to 24 and 55. Invalid arguments return 2. A failed district returns 1. Audits check the parcel ID, oriented extents including projections, protected land, platform support, other approaches and structures, gate alignment, floor-relative glazing, balcony doors and clearance, mesh indexing, winding, top height and projected roof area. A simulated observer walks to each door from the street and back. The separate [parcel survey](PARCELS.md#survey-results) checks the underlying gates, retaining edges and routes.
 
-Seeds 0–135 and 300–311 produced 39,459 buildings on 40,052 sites. The remaining 593 were view gaps. All 148 districts passed. Repeating seeds 8, 22, 29, 42, 67, 103, 110, 122 and 305 reproduced every non-timing column. These results cover a finite sample in one build environment.
+Seeds 0–135 and 300–311 produced 39,459 buildings on 40,052 sites. The remaining 593 were view gaps. All 148 districts passed. Repeating seeds 8, 22, 29, 42, 67, 122 and 305 reproduced every non-timing column. These results cover a finite sample in one build environment.
 
 | Measure | Seed 42 | District mean |
 | --- | ---: | ---: |
@@ -78,7 +80,7 @@ Coverage uses ground floors and all private land including gardens and gaps. Fro
 
 ### Sightlines
 
-From 1.65 m above walking grade, cast towards X = −200 to 200 m in 10 m steps at Z = −165 m. Ground and preview checks use 499 intermediate samples. Architectural hits use actual triangles behind a bounds test. The built case also tests street hardware and individual [wire envelopes](INFRASTRUCTURE.md#photographic-openings). The low target is at Y = 2 m, the elevated one at 20 m. Sky uses an upward slope of 0.27. A partial opening admits the elevated ray while blocking the low one. Near counts low directions with clear ground and a structure hit within 15 m. Layers counts directions where a vertical fan sees roof surfaces of two or more distinct buildings first. The fan includes both targets and six steeper downward rays.
+From 1.65 m above walking grade, cast towards X = −200 to 200 m in 10 m steps at Z = −165 m. Ground and preview checks use 499 intermediate samples. Architectural hits use actual triangles behind a bounds test. The built case also tests local plant triangles with leaf coverage, street hardware and individual [wire envelopes](INFRASTRUCTURE.md#photographic-openings). The low target is at Y = 2 m, the elevated one at 20 m. Sky uses an upward slope of 0.27. A partial opening admits the elevated ray while blocking the low one. Near counts low directions with clear ground and an obstruction within 15 m. Layers counts directions where a vertical fan sees roof surfaces of two or more distinct buildings first. The fan includes both targets and six steeper downward rays.
 
 | Seed 42, directions out of 41 | Terraces | Preview | Built | Elevated | Sky | Near | Layers |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -91,9 +93,11 @@ The survey follows the longest stair in each district. The mean rim count rose f
 
 With street equipment, eleven viewpoints lost their last sampled low target. These were the centres on seeds 30, 31, 64, 77, 94 and 303, descents on 17, 76 and 134, and intermediate landings on 51 and 134. All retained elevated directions. On seed 134 the same pole intercepts a sightline from both stair positions. A lower bundle crosses another landing direction about 29 m away. On seed 42 the three lost landing directions meet pole assemblies 141–245 m away. The rooftops and channel remain visible between the lines.
 
+Across 148 districts, planting preserved every low, elevated and sky count. The sums of directions with at least two visible roofs changed from 12 to 9 at the centre, 205 to 123 at the rim, 475 to 383 on the descent and 484 to 401 on the landing. A branch or shrub can cover one roof on a steeper ray while both main targets remain visible. Seed 42 retained all four roof counts.
+
 ### Cost
 
-The figures below describe the district with boundaries before overhead utilities. The current survey includes hardware and wire batches in the detailed counts. See [street infrastructure costs](INFRASTRUCTURE.md#cost) for the combined district.
+The figures below describe the district with boundaries before overhead utilities. The current survey includes hardware and wire batches in the detailed counts. See [street infrastructure costs](INFRASTRUCTURE.md#cost) for the district with utilities and [vegetation costs](VEGETATION.md#cost) for the complete scene.
 
 The detailed layer including yard walls and stair guards ranged from 302,750 to 487,738 triangles in 10–16 indexed batches. On seed 42 it uses 778,576 vertices and 387,526 triangles in 13 batches, about 28.9 MiB of arrays. One shared batch supplies 27,908 of those triangles. The resident H comparison adds 42,684 vertices and 21,188 triangles in one further batch. Layout storage is about 196 KiB. These estimates exclude driver and allocator overhead.
 

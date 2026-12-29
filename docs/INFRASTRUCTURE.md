@@ -6,7 +6,7 @@ On seed 42, look uphill from (0, −81) for three conductors turning above a low
 
 [Street construction](../src/infrastructure.cpp) runs once after [buildings and boundaries](BUILDINGS.md) have settled. The layout owns the [network](../src/infrastructure.hpp), the chosen lookout and the two quay paths. Support IDs index the compact array. Each span names two supports or a support and a site. It stores both attachment positions, physical radius, sag and subdivision count. Variation uses the district seed, street positions and existing lot IDs. The walk, drawing order and comparison settings never participate in placement.
 
-Both built scenes use this layout. H changes facade geometry and retains equipment on the common wall volumes. C switches the coastal surroundings. N, the M preview, B, P and F10 remove the built layer and its contact while active. Standalone terrain, road, street and parcel scenes have no utility layer. The authored district has separate dimensions and construction.
+Both built scenes use this layout. [Planting](VEGETATION.md) checks the completed network, including the sagging segments. G leaves the network in place. H changes facade geometry and retains equipment on the common wall volumes. C switches the coastal surroundings. N, the M preview, B, P and F10 remove the built layer and its contact while active. Standalone terrain, road, street and parcel scenes have no utility layer. The authored district has separate dimensions and construction.
 
 The planner follows the best continuation of the same street class within about 33 degrees of straight ahead. It measures distance along the combined polyline, including short sections between junctions. Nominal spacing is 25 m on larger streets and 22 m on small ones. A run keeps its last successful side. Each station tries seven offsets up to 6 m along each verge. Residential poles stand 0.64 m beyond the nominal edge, or 1.32 m at stairs. Short foot routes and some passages stay open.
 
@@ -48,6 +48,8 @@ The [district](BUILDINGS.md#sightlines) and [water](COAST.md#visibility-and-chec
 
 ## Cost
 
+This comparison isolates street infrastructure before planting. See [vegetation costs](VEGETATION.md#cost) for the current full scene.
+
 Seed 42 has 168 distribution poles, 30 tram masts, 95 lamps, nine mirrors, 64 transformers and 75 service drops. The 734 spans total 15,208 m, counting parallel conductors individually. Three hardware batches and one wire batch add 166,171 vertices and 115,826 triangles. The full coastal scene goes from 1,048,011 triangles in 32 mesh submissions to 1,163,837 in 36. Across 148 districts the added geometry ranges from 82,730 to 140,766 triangles in three or four submissions.
 
 A Release comparison on a Ryzen 5 7430U with integrated Radeon graphics used mains power and the same 148 seeds in order. Each version first built 16 other districts. CPU times cover both resident building variants and the coast through mesh construction, excluding audits and upload.
@@ -62,7 +64,7 @@ A Release comparison on a Ryzen 5 7430U with integrated Radeon graphics used mai
 
 Planning averaged 16.44 ms, including the lookout and quay choices previously made during regional generation. Equipment and cable meshes took 5.28 ms together. The complete architectural phase rose from 57.49 to 79.07 ms and the regional phase fell from 128.66 to 120.67 ms. Other generation phases also varied between runs. The 1.21 ms difference in total means is specific to this pair of measurements.
 
-Both versions ran fullscreen and focused at 1920 × 1080 on native Wayland with a 60 FPS cap, VSync requested and the statistics overlay enabled. The nine routes cover streets, stairs, water and aerial views. The thirteen include four more architectural views. The five additional pans cover the tram avenue, sky, residential wires, a close span and a panorama. Each row gives the control followed by the current build, in milliseconds.
+Both versions ran fullscreen and focused at 1920 × 1080 on native Wayland with a 60 FPS cap, VSync requested and the statistics overlay enabled. The nine routes cover streets, stairs, water and aerial views. The thirteen include four more architectural views. The five additional pans cover the tram avenue, sky, residential wires, a close span and a panorama. Each row gives the district with walls followed by the same district with utilities, in milliseconds.
 
 | Routes | Frames per run | Mean interval | p95 interval | Mean scene GPU |
 | --- | ---: | ---: | ---: | ---: |
