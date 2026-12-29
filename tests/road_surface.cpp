@@ -52,6 +52,8 @@ void passage_end() {
             const auto i = static_cast<Id>((z + 20) * (grid.nx + 1) + x + 20);
             const auto& finish = surface.pavement.at(i);
             check(finish.path_offset == static_cast<float>(z), "Footway offset changed at the end");
+            check(finish.station == -static_cast<float>(std::clamp(x + 6, 0, 12)),
+                  "Drainage station at passage end");
             if (x != 0) check(finish.inset[5] < 0, "Missing end cap");
         }
 }

@@ -91,6 +91,14 @@ vec3 streets(vec3 ground, float sun) {
     vec3 local = mix(vec3(0.59, 0.59, 0.54), vec3(0.32, 0.34, 0.35), lip);
     if (laneStreet) local = mix(vec3(0.27, 0.29, 0.30), vec3(0.42, 0.41, 0.39), lip);
     vec3 concrete = mix(vec3(0.43, 0.44, 0.42), vec3(0.71, 0.69, 0.62), smoothstep(0.04, 0.15, path));
+    // A covered gutter along one edge of the walk. Its joints run across
+    // the grating and fade before the spacing falls below a pixel.
+    float station = -paint.y;
+    float bars = stripe(fract(station * 12.0) - 0.5, 0.15, fwidth(station) * 12.0);
+    float grate = stripe(pathOffset - 0.82, 0.092, fwidth(pathOffset));
+    float jointWalk = stripe(fract(station * .72) - .5, .009, fwidth(station) * .72);
+    float away = (1.0 - smoothstep(-3.1, -2.95, bands.y)) * smoothstep(.1, .6, station);
+    concrete *= 1.0 - away * (grate * (0.32 + 0.46 * bars) + .21 * jointWalk);
     local = mix(local, concrete, foot);
     float vergeAA = clamp(0.55 * fwidth(primary), 0.001, 0.5);
     vec3 verge = mix(local, mix(asphalt, paving, 0.84), smoothstep(-vergeAA, vergeAA, primary));
@@ -198,6 +206,15 @@ float approach() {
     return 1.0 - smoothstep(1.46,1.54,min(gap.x,gap.y));
 }
 
+vec3 quayWalk() {
+    vec2 gap = abs(position.x - crossings);
+    float edge = min(gap.x, gap.y);
+    float drain = stripe(edge - 1.33, .092, fwidth(position.x));
+    float bars = stripe(fract(position.z * 11.) - .5, .15, fwidth(position.z) * 11.);
+    float joint = stripe(fract(position.z * .65) - .5, .012, fwidth(position.z) * .65);
+    return vec3(.72,.68,.59) * (1. - .24 * joint - drain * (.36 + .42 * bars));
+}
+
 vec3 quay(vec3 n) {
     float sun = max(dot(n,normalize(vec3(-0.88,0.82,-0.37))),0.0);
     vec3 base = bands.rgb;
@@ -209,7 +226,7 @@ vec3 quay(vec3 n) {
     } else if (bands.w>0.5) {
         float seam = stripe(mod(position.x,2.0)-1.0,0.015,fwidth(position.x));
         float row = stripe(mod(position.z,1.2)-0.6,0.01,fwidth(position.z));
-        if (bands.w<1.5) base = mix(base,vec3(0.72,0.68,0.59),approach());
+        if (bands.w<1.5) base = mix(base,quayWalk(),approach());
         else base *= 1.0-0.15*max(seam,row);
     }
     vec3 light = vec3(0.55,0.60,0.70) + 0.13*n.y + n.z*0.13 + sun*vec3(0.74,0.62,0.48);
@@ -254,7 +271,9 @@ vec3 hillside(vec3 n) {
     }
     if (planted && roadMode != -3) {
         float shade = shelter();
-        float bank = smoothstep(.3,.72,mottling + .38*(grain-.5));
+        float bank = smoothstep(.27,.75,mottling + .48*(grain-.5));
+        float tuft = smoothstep(.47,.67,grain + .22*(mottling-.5));
+        base = mix(base,vec3(.38,.51,.23),tuft * (.55-.34*woods) * (1.-rocky));
         float grass = variation(axis*2.7 + 2.0*grain);
         float blades = variation(p*vec2(28.,19.) + 3.0*grass);
         float detail = (grass-.5)*(1.0-smoothstep(.06,.32,footprint));
@@ -331,7 +350,7 @@ void main() {
     }
     if (coastal && mode==0 && roadMode<=0) {
         if(position.z < -180.0 && position.z >= -200.0)
-            color = mix(color,air(vec3(0.72,0.68,0.59)),approach());
+            color = mix(color,air(quayWalk()),approach());
         // The coastal road bends around the last sheds to its terminal.
         float run = abs(position.x)-200.0;
         if(roadMode==-3 && run>=0.0 && run<305.0) {

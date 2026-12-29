@@ -203,11 +203,15 @@ Surface integrate(const terrain::Field& original, const Graph& graph, const terr
             auto& finish = pavement[index];
             if (inset > finish.inset[kind]) {
                 finish.inset[kind] = inset;
-                if (kind == static_cast<Id>(Class::passage))
+                // Share the longitudinal paint coordinate. Collector paint
+                // owns the full road and a triangle beyond its edge.
+                if (kind == static_cast<Id>(Class::passage)) {
                     finish.path_offset = hit.lateral / half;
+                    if (finish.inset[1] < -1.5f) finish.station = -hit.station;
+                }
                 if (edge.kind == Class::collector) {
                     finish.lateral = hit.lateral;
-                    finish.station = hit.station;
+                    if (inset >= -1.5f) finish.station = hit.station;
                     finish.marking = std::min(hit.station, edge.length - hit.station);
                 }
             }

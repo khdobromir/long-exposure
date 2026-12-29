@@ -216,9 +216,14 @@ Meshes build_meshes(const Plan& plan, std::vector<terrain::Section>& terrain,
     const auto grid = plan.map.grid;
     for (const auto& site : plan.sites) {
         const bool apron = site.use <= Use::mixed && !site.gate.steps && site.peak < .36f;
-        const float width = apron ? site.width / 2 - Site::strip : site.gate.width / 2;
+        // Carry the level shop apron down the gaps between neighbouring
+        // pads to the quay. Keep sloping private approaches at their gate.
+        const float shore = site.origin.y + grid.half_z();
+        const bool through = apron && site.peak < .05f && site.inward.y < -.999f && shore < site.depth + 8;
+        const float width = apron ? site.width / 2 + (through ? .51f : .08f) : site.gate.width / 2;
+        const float end = through ? shore : Site::strip;
         const auto path = apron ? Quad{site.at(-width, -site.clearance), site.at(width, -site.clearance),
-                                       site.at(width, Site::strip), site.at(-width, Site::strip)}
+                                       site.at(width, end), site.at(-width, end)}
                                 : site.approach();
         const Bounds b(path);
         for (int z = std::max(0, static_cast<int>(b.low.y + grid.half_z()) - 2);
@@ -226,7 +231,7 @@ Meshes build_meshes(const Plan& plan, std::vector<terrain::Section>& terrain,
             for (int x = std::max(0, static_cast<int>(b.low.x + grid.half_x()) - 2);
                  x < grid.nx && plan.map.center(x, 0).x < b.high.x + 2; x++) {
                 const auto p = site.local(plan.map.center(x, z));
-                const float along = std::min(p.y + site.clearance - .92f, 1.3f - p.y);
+                const float along = std::min(p.y + site.clearance - .92f, end + .94f - p.y);
                 const float side = width - std::abs(p.x - (apron ? 0 : site.gate.x));
                 auto& cell = meshes.mask[static_cast<Id>(z * grid.nx + x)];
                 auto coverage =
