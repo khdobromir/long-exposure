@@ -82,8 +82,35 @@ The reference scene still renders the grid, positive RGB axes, rotating cube, sp
 
 `src/diagnostics.hpp` owns pacing policy and a fixed 120-sample ring. F8 temporarily removes the 60 FPS cap and requests swap interval zero; leaving, timeout or focus loss restores the VSync preference and appropriate limit. F3 shows raylib FPS and wall intervals including waiting, with mean and nearest-rank p95 reset on limit changes. Terrain generation, mesh construction and upload submission use separate host elapsed timers. The road mesh timer includes development and plant placement. Building the local plant meshes, contact mask and woodland contributes to the total without a separate overlay timer. The regional timer covers the coast before woodland. The overlay does not time GPU execution. With F3 enabled, the nearest road lookup scans the graph for diagnostics only. Submitted mesh triangles do not count overlay work or measure GPU draw calls.
 
+## Living scene and photography
+
+The procedural district remains the authority for movement, contacts and render geometry.
+`climate::System` samples the independent civil hour, selected seasonal day and real weather coordinate.
+Regional weather is deterministic by seed and position. The shader receives a compact spatial grid
+rather than baking global weather into the generated city. [Lighting](LIGHTING.md) describes the
+shared material and cached directional-shadow contract.
+
+`life::System` owns its route snapshots and deterministic actor journeys; `Renderer` owns their small
+GPU meshes. Entity positions are independent of civil hour and shared with the audio listener.
+[Life](LIFE.md) documents the movement/contacts limitations. The [transformation system](TRANSFORMATION.md)
+maintains independent building identities, slows changes near the observer and updates only a small
+architecture overlay confined to pre-existing conservative contact envelopes. It does not replace the street
+graph or terrain.
+
+The [soundscape](SOUND.md) owns an optional audio device, original ambient streams and event samples.
+Sound and the visual simulation share weather and actor state. A missing backend does not prevent play.
+A fixed-capacity emitter array avoids a per-frame heap allocation.
+
+`photography::Camera` allocates floating-point accumulation targets only for an active exposure and
+holds the observer pose while scene clocks advance. Prepare the shadow cache before entering the
+photo FBO to avoid nested raylib texture modes. No HUD or diagnostic labels enter the exposure.
+On completion the camera releases accumulation targets and retains one review texture; an explicit
+save performs one CPU readback. [Photography](PHOTOGRAPHY.md) details the time-weighted integration.
+The gallery lazily loads one saved PNG at a time. The field notebook records generated landmarks per
+seed and is independent of the render and collision systems.
+
 ## Checks
 
-CMake scopes C++26, warnings and optional sanitizers to project targets. The pinned raylib archive includes GLFW; Linux builds both Wayland and X11 by default. Audio and automatic F12 screenshots remain disabled.
+CMake scopes C++26, warnings and optional sanitizers to project targets. The pinned raylib archive includes GLFW; Linux builds both Wayland and X11 by default. Raylib audio is enabled for the optional soundscape; automatic F12 screenshots remain disabled. The photographic camera owns its own explicit export workflow.
 
 `tests/update.cpp` covers the reference update, benchmark policy and rolling statistics. `tests/exploration.cpp` checks movement, limits, collision, transitions and a complete downhill/return route without a window. `tests/terrain.cpp` covers analytic surfaces, seeds, geometry, launch arguments and movement across rebuilds. The routing, roads and road-surface tests check synthetic terrain against Dijkstra, topology, curved approaches, grade correction, partitioning and contact. The street tests exercise direction reversal, repeated graph splits, physical distances, stair geometry, contact and elevated views. `tests/parcels.cpp` covers region topology, deterministic sites, projected geometry, gates, collision and recovery of a saved pose. `tests/buildings.cpp` checks the layout, meshes, door approaches, oriented contact, repeatable utility networks, conductor attachments, clearance along rendered segments, pole sliding and aerial recovery. `tests/coast.cpp` exercises regional continuity, coverage, quay access and camera recovery. `tests/vegetation.cpp` checks stable placement, mesh bounds, survey distance limits, trunk contact and recovery. Separate `vegetation-metrics`, `road-metrics`, `street-metrics`, `parcel-metrics`, `building-metrics` and `coast-metrics` targets survey seeds. The optional `tests/render.cpp` reads the real back buffer before swap for all eight scenes in four CTest groups. It detects missing assets and empty or incorrect output, not full visual correctness. See the [README](../README.md) for builds, manual validation and platform caveats.

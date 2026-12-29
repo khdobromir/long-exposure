@@ -19,13 +19,8 @@ uniform int roadMode;
 uniform bool coastal;
 uniform vec2 crossings;
 
-vec3 air(vec3 color) {
-    float d = distance(eye.xz,position.xz);
-    if (!coastal) return mix(color, vec3(0.81,0.86,0.89), 1.0-exp(-0.0025*d));
-    float haze = 1.0-exp(-0.00052*d);
-    vec3 aerosol = mix(vec3(0.48,0.69,0.88),vec3(0.84,0.905,0.93),smoothstep(600.0,6100.0,d));
-    return mix(color,aerosol,mix(haze,1.0,smoothstep(4800.0,6000.0,d)));
-}
+@LIGHTING@
+vec3 air(vec3 color) { return atmospheric(color,position,eye,coastal); }
 
 float stripe(float distanceToLine, float halfWidth, float pixel) {
     float blur = max(pixel * 0.6, 0.001);
@@ -42,7 +37,7 @@ float joinStreets(vec3 d) {
     return max(a, d.x) + h * h / 9.6;
 }
 
-vec3 streets(vec3 ground, float sun) {
+vec3 streets(vec3 ground, float sun, vec3 n) {
     float primary = joinStreets(bands.xyz);
     // Interpolate across the centre before taking the absolute value on narrow paths.
     // Keep the radial cap at both ends, with room for the narrow edge trim.
@@ -118,7 +113,8 @@ vec3 streets(vec3 ground, float sun) {
         surface = mix(surface, vec3(0.14, 0.18, 0.22), stripe(rail, 0.094, pixel));
         surface = mix(surface, vec3(0.76, 0.79, 0.80), stripe(rail, 0.039, pixel));
     }
-    vec3 lit = surface * (vec3(0.57, 0.62, 0.69) + sun * vec3(0.68, 0.59, 0.48));
+    vec3 lit = mode==0 ? litSurface(surface,n,position,eye,.74,1.,.80)
+        : surface * (vec3(0.57, 0.62, 0.69) + sun * vec3(0.68, 0.59, 0.48));
     return mix(ground, air(lit), cover);
 }
 
@@ -158,7 +154,6 @@ vec3 development(vec3 n) {
     int kind = int(round(bands.x));
     bool wall = kind == 4;
     bool proxy = kind >= 6;
-    float sun = max(dot(n,normalize(vec3(-0.88,0.82,-0.37))),0.0);
     vec3 surface = mix(vec3(0.55,0.53,0.47),vec3(0.72,0.68,0.58),bands.y);
     if (wall) {
         bool stone = bands.y < .64;
@@ -184,7 +179,7 @@ vec3 development(vec3 n) {
             surface *= 1.0-slot*(.67-.29*stripe(fract((p.x+p.y)*13)-.5,.13,fwidth((p.x+p.y)*13)));
         }
     }
-    vec3 lit = surface * (vec3(0.54,0.61,0.7) + sun * vec3(0.62,0.51,0.39));
+    vec3 lit = litSurface(surface,n,position,eye,.84,.83,.88);
     vec3 color = air(lit);
     if (proxy) return color;
     if (parcelMode==1) return land(color);
@@ -216,7 +211,6 @@ vec3 quayWalk() {
 }
 
 vec3 quay(vec3 n) {
-    float sun = max(dot(n,normalize(vec3(-0.88,0.82,-0.37))),0.0);
     vec3 base = bands.rgb;
     if (bands.w>2.5) {
         float seam = stripe(mod(position.x,3.0)-1.5,0.024,fwidth(position.x));
@@ -229,8 +223,7 @@ vec3 quay(vec3 n) {
         if (bands.w<1.5) base = mix(base,quayWalk(),approach());
         else base *= 1.0-0.15*max(seam,row);
     }
-    vec3 light = vec3(0.55,0.60,0.70) + 0.13*n.y + n.z*0.13 + sun*vec3(0.74,0.62,0.48);
-    return air(base*light);
+    return air(litSurface(base,n,position,eye,.80,.83,.66));
 }
 
 float patchValue(vec2 p) {
@@ -249,7 +242,6 @@ float variation(vec2 p) {
 
 vec3 hillside(vec3 n) {
     vec2 p = position.xz;
-    float sun = max(dot(n,normalize(vec3(-0.88,0.77,0.32))),0.0);
     float footprint = length(fwidth(p));
     float fold = variation(p*0.032);
     vec2 axis = vec2(p.x*0.8+p.y*0.6,p.y*0.8-p.x*0.6);
@@ -281,7 +273,8 @@ vec3 hillside(vec3 n) {
         base *= mix(vec3(.86,.91,.89),vec3(1.09,1.04,.91),bank) + .35*detail;
         base = mix(base,vec3(.11,.19,.075),shade*.83);
     }
-    return air(base * (vec3(0.36,0.44,0.58) + sun * vec3(1.12,1.01,0.74)));
+    base*=mix(vec3(1.),pow(max(foliageTint,vec3(.05)),vec3(1./2.2)),(1.-rocky)*.78);
+    return air(litSurface(base,n,position,eye,.92,.19,.91));
 }
 
 void main() {
@@ -306,8 +299,7 @@ void main() {
         float lip = smoothstep(.86-pixel,.94+pixel,deck) * (1.0-smoothstep(.22,.75,pixel));
         vec3 riser = mix(vec3(.32,.33,.34),vec3(.46,.46,.44),deck) + vec3(.19,.18,.15)*lip;
         vec3 stone = n.y > 0.5 ? mix(vec3(0.44,0.45,0.44), vec3(0.72,0.70,0.64), seam) : riser;
-        float diffuse = max(dot(n, normalize(vec3(-0.88,0.82,-0.37))),0.0);
-        vec3 lit = stone * (vec3(0.56,0.61,0.68) + diffuse * vec3(0.56,0.47,0.38));
+        vec3 lit = litSurface(stone,n,position,eye,.79,.82,.82);
         vec3 color = air(lit);
         if (roadMode == 21 || roadMode == 22 || roadMode == 31) color = vec3(0.79,0.60,1.0);
         if (roadMode == 26) color = vec3(0.96,0.16,0.23);
@@ -319,8 +311,7 @@ void main() {
     vec3 color;
     if (mode == 0) {
         vec3 base = mix(vec3(0.44, 0.54, 0.52), vec3(0.63, 0.68, 0.57), height);
-        vec3 light = vec3(0.34, 0.43, 0.54) + sun * vec3(1.10, 0.99, 0.84);
-        color = (coastal || planted) ? hillside(n) : air(base * light);
+        color = (coastal || planted) ? hillside(n) : air(litSurface(base,n,position,eye,.91,.2,.91));
     } else if (mode == 1) {
         color = mix(vec3(0.12, 0.28, 0.47), vec3(0.33, 0.72, 0.64), smoothstep(0.0, 0.53, height));
         color = mix(color, vec3(1.0, 0.85, 0.56), smoothstep(0.48, 1.0, height));
@@ -337,20 +328,21 @@ void main() {
     if (parcelMode >= 0 && mode == 0 && roadMode <= 0 && roadMode != -3) {
         float path = texture(texture0,position.xz/vec2(textureSize(texture0,0))+0.5).b;
         float pixel = max(0.018, fwidth(path));
-        color = mix(color, vec3(0.48,0.47,0.43)+0.17*sun, smoothstep(0.44-pixel,0.44+pixel,path));
+        float pathCover=smoothstep(0.44-pixel,0.44+pixel,path);
+        if(pathCover>.0001) color = mix(color,air(litSurface(vec3(.57,.56,.52),n,position,eye,.79,.8,.76)),pathCover);
     }
     if (mode == 4) {
         float delta = roadMode < 0 ? 0.0 : grading.x;
         vec3 ink = delta < 0.0 ? vec3(0.14, 0.60, 1.0) : vec3(1.0, 0.47, 0.14);
         color = mix(vec3(0.17, 0.21, 0.25) + sun * 0.12, ink, min(1.0, abs(delta)));
     } else if (roadMode >= 0) {
-        color = streets(color, sun);
+        color = streets(color, sun, n);
     } else if (roadMode == -2) {
         color *= 0.73;
     }
     if (coastal && mode==0 && roadMode<=0) {
         if(position.z < -180.0 && position.z >= -200.0)
-            color = mix(color,air(quayWalk()),approach());
+            color = mix(color,air(litSurface(quayWalk(),n,position,eye,.78,.85,.7)),approach());
         // The coastal road bends around the last sheds to its terminal.
         float run = abs(position.x)-200.0;
         if(roadMode==-3 && run>=0.0 && run<305.0) {
@@ -369,7 +361,7 @@ void main() {
                 pavement = mix(pavement,vec3(0.14,0.18,0.22),stripe(rail,0.094,pixel));
                 pavement = mix(pavement,vec3(0.76,0.79,0.80),stripe(rail,0.039,pixel));
             }
-            vec3 lit = pavement * (vec3(0.57,0.62,0.69) + sun * vec3(0.68,0.59,0.48));
+            vec3 lit = litSurface(pavement,n,position,eye,.74,1.,.80);
             color = mix(color,air(lit),smoothstep(-0.55*pixel,0.55*pixel,inset));
         }
     }

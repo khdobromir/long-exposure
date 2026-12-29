@@ -4,6 +4,13 @@
 
 namespace vegetation {
 enum class Kind { broadleaf, deciduous, spire, pine, shrub, hedge, pot, herb };
+// The mesh colour alpha is a material tag, not opacity. Keep shaders in sync.
+enum class Finish : unsigned char { solid, leaf, flower, bark, autumn_leaf, evergreen_leaf };
+constexpr unsigned char tag(Finish finish) { return static_cast<unsigned char>(finish); }
+constexpr bool cutout(unsigned char finish) {
+    return finish == tag(Finish::leaf) || finish == tag(Finish::flower) ||
+           finish == tag(Finish::autumn_leaf) || finish == tag(Finish::evergreen_leaf);
+}
 
 // The identity names an offer, independent of acceptance order and leaf colour.
 struct Plant {

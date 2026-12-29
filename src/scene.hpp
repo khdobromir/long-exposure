@@ -1,6 +1,7 @@
 #pragma once
 
 #include "scene_state.hpp"
+#include "lighting.hpp"
 #include "district.hpp"
 #include "road_surface.hpp"
 #include "options.hpp"
@@ -8,6 +9,8 @@
 #include "buildings.hpp"
 
 #include <optional>
+#include <array>
+#include <cstdint>
 
 #include <raylib.h>
 
@@ -42,6 +45,10 @@ private:
     int eye_location_{};
 };
 
+namespace climate { class System; }
+namespace life { class System; class Renderer; }
+namespace transformation { class Renderer; }
+
 enum class TerrainMode { shaded, elevation, slope, normals };
 
 enum class RoadMode {
@@ -69,6 +76,10 @@ struct TerrainDisplay {
     RoadMode road{};
     ParcelMode parcel{};
     float water_seconds{};
+    const climate::System* weather{}; // optional local precipitation and regional weather lighting
+    const ::life::System* life{};
+    const ::life::Renderer* life_renderer{};
+    const transformation::Renderer* transformations{};
 };
 
 struct TerrainTimings {
@@ -137,11 +148,16 @@ public:
         return total;
     }
     [[nodiscard]] TerrainTimings timings() const { return timings_; }
-    void draw(const View& view, TerrainDisplay display) const;
+    // Refresh cached shadow geometry before rendering into an external photo target.
+    // Call before BeginTextureMode; draw() handles the ordinary screen path internally.
+    void prepare_photo(const View& view, const Lighting& lighting,
+                       const transformation::Renderer* transformations = nullptr) const;
+    void draw(const View& view, TerrainDisplay display, const Lighting& lighting = {}) const;
 
 private:
     struct Part {
         Mesh mesh{};
+        BoundingBox bounds{};
         std::vector<unsigned short> indices;
         Part() = default;
         Part(const Part&) = delete;
@@ -150,6 +166,37 @@ private:
         bool upload(terrain::Section& data, roads::RoadMesh* road = nullptr, float* attributes = nullptr,
                     buildings::Batch* architecture = nullptr);
     };
+
+    static constexpr int weather_grid_side = 7;
+    using WeatherGrid = std::array<Vector4, weather_grid_side * weather_grid_side>;
+    mutable WeatherGrid weather_grid_{};
+    mutable double grid_seconds_{-1.0}, grid_season_{-1.0};
+    mutable std::uint32_t grid_seed_{};
+    struct Illumination {
+        Shader shader{};
+        std::array<int, 7> colors{};
+        int weather{-1}, fog{-1}, time{-1}, exposure{-1}, blossom{-1}, region{-1}, cells{-1},
+            shadow_enabled{-1}, shadow_transform{-1};
+        void bind(Shader source);
+        void apply(const Lighting& light, const WeatherGrid& grid, bool regional,
+                   Matrix shadow_matrix, bool shadows) const;
+    };
+    void update_shadows(const View& view, const Lighting& lighting,
+                        const transformation::Renderer* transformations, bool exact) const;
+    static constexpr int shadow_resolution = 2048;
+    RenderTexture2D shadow_target_{};
+    Material shadow_material_{};
+    int shadow_cutout_{-1};
+    mutable Matrix shadow_transform_{};
+    mutable Vector3 cached_sun_{};
+    mutable Vector2 cached_center_{};
+    mutable bool shadow_ready_{};
+    mutable unsigned cached_layers_{};
+    mutable const transformation::Renderer* cached_transforms_{};
+    mutable std::uint64_t cached_transform_revision_{};
+    mutable float cached_transform_clock_{};
+    Illumination terrain_light_, building_light_, foliage_light_, wire_light_, sea_light_, sky_light_;
+    int sky_eye_{-1};
 
     static bool upload_original(const terrain::Field& field, std::vector<Part>& parts);
     Material material_{};

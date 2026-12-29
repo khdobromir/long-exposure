@@ -10,13 +10,8 @@ out vec4 finalColor;
 
 @FINISHES@
 @MASONRY@
-vec3 air(vec3 color) {
-    float d = distance(eye.xz,position.xz);
-    if (!coastal) return mix(color, vec3(0.81,0.86,0.89), 1.0-exp(-0.0025*d));
-    float haze = 1.0-exp(-0.00052*d);
-    vec3 aerosol = mix(vec3(0.48,0.69,0.88),vec3(0.84,0.905,0.93),smoothstep(600.0,6100.0,d));
-    return mix(color,aerosol,mix(haze,1.0,smoothstep(4800.0,6000.0,d)));
-}
+@LIGHTING@
+vec3 air(vec3 color) { return atmospheric(color,position,eye,coastal); }
 
 float rule(float x, float width, float pixel) {
     return 1.0-smoothstep(width-.5*pixel,width+.5*pixel,abs(x));
@@ -67,7 +62,16 @@ vec3 glazing(vec3 frame, vec3 n, vec3 v, int kind) {
     // The lower pane retains the darker room colour at street level.
     float skyline=.09+.044*sin(lateral*14.0)+.049*sin(floor(lateral*9.0)*2.1);
     float horizon=smoothstep(skyline-.038,skyline+.041,-v.y);
-    vec3 reflected=mix(vec3(.18,.238,.286),vec3(.62,.81,.93),horizon);
+    vec3 reflected=mix(skyHorizon*.27,skyColor(reflect(-v,n)),horizon);
+    float night=1.-smoothstep(.20,.49,luminance(skyHorizon));
+    vec2 address=vec2(floor(paint.x)+71.*floor(dot(position.xz,n.xz)*.28),
+                      floor(position.y*.38+.21)+11.*floor(dot(position.xz,vec2(n.z,-n.x))*.21));
+    float occupant=hashWeather(address);
+    float lit=night*smoothstep(.58,.68,occupant);
+    if(kind==display)lit=night*.88;
+    if(kind==frosted || kind==privacy)lit*=.67;
+    vec3 lamp=mix(vec3(.97,.64,.27),vec3(.92,.86,.69),smoothstep(.76,.97,occupant));
+    inside=mix(inside*(.34+.66*luminance(skyHorizon)),lamp*(.72+.28*variation),lit);
     vec3 col=mix(inside,reflected,.20+.13*horizon+.42*fresnel);
     col*=.51+.49*smoothstep(.03,.25,1.0-uv.y);
     float jamb=rule(x,.034,px.x);
@@ -92,16 +96,14 @@ void main() {
     int kind=int(finishColor.a*255.0+.5);
     vec3 n=normalize(normal), v=normalize(eye-position);
     vec3 base=finishColor.rgb;
-    float sun=max(dot(n,normalize(vec3(-.88,.82,-.37))),0.0);
-    vec3 ambient=vec3(.48,.55,.66)+n.y*.14+n.z*.054;
-    vec3 light=ambient+sun*vec3(.73,.62,.48);
+
     if(kind==reflector) {
         vec3 ray=reflect(-v,n);
         float horizon=smoothstep(-.03,.03,ray.y+.09);
         float verge=smoothstep(.03,.07,abs(ray.x*.37+ray.z*.28)+ray.y*.47);
-        vec3 reflected=mix(vec3(.30,.34,.36),vec3(.69,.85,.94),horizon);
-        reflected=mix(reflected,vec3(.21,.30,.34),verge*(1.-smoothstep(.09,.15,ray.y))*.81);
-        reflected+=.18*smoothstep(.86,1.0,dot(ray,normalize(vec3(-.6,.5,-.4))));
+        vec3 reflected=mix(skyHorizon*.31,skyColor(ray),horizon);
+        reflected=mix(reflected,skyHorizon*.24,verge*(1.-smoothstep(.09,.15,ray.y))*.81);
+        reflected+=displayRGB(sunlight*.04)*smoothstep(.92,1.,dot(ray,sunDirection));
         finalColor=vec4(air(reflected),1);
         return;
     } else if(kind==sleeve) {
@@ -146,7 +148,7 @@ void main() {
     } else if(kind==metal) {
         base*=.76+.32*paint.y+.34*rule(paint.y-.87,.048,max(fwidth(paint.y),.0001));
     } else if((kind>=glass && kind<=lattice) || kind==display || kind==privacy || kind==blinds || kind==balcony_door) {
-        finalColor=vec4(air(glazing(light*base,n,v,kind)),1);
+        finalColor=vec4(air(glazing(litSurface(base,n,position,eye,.62,.3,0.),n,v,kind)),1);
         return;
     } else if(kind==lacquer) {
         base*=.77+.29*paint.y-.44*repeatLine(paint.y*7,.025);
@@ -187,5 +189,13 @@ void main() {
         base*=mix(fan,1.0,smoothstep(.381,.41,d));
         if(paint.x>.74 && paint.x<.94 && paint.y>.72 && paint.y<.84) base*=.44;
     }
-    finalColor=vec4(air(base*light),1);
+    float weatherable=(kind==tile || kind==seam || kind==roof || kind==plain || kind==concrete || kind==masonry || kind==blockwork || kind==rendered)?1.:.32;
+    float rough=(kind==metal || kind==seam || kind==lacquer)? .24 : (kind==tile?.56:.78);
+    vec3 color=litSurface(base,n,position,eye,rough,weatherable,weatherable);
+    if(kind==display || kind==signboard || kind==diamond || kind==sunrise) {
+        float night=1.-smoothstep(.15,.47,luminance(skyHorizon));
+        float lease=smoothstep(.20,.43,hashWeather(floor(position.xz*.16)));
+        color=mix(color,base*.79+vec3(.08,.045,.02),night*lease*.73);
+    }
+    finalColor=vec4(air(color),1);
 }

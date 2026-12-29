@@ -68,7 +68,16 @@ int main() {
         require(std::abs(field.ground(p.base.x, p.base.y) - p.ground) < .001f, "floating roots");
         if (!p.tree()) continue;
         const auto parts = vegetation::mesh({&p, 1});
+        bool tagged = false;
+        const auto expected = p.kind == vegetation::Kind::deciduous
+            ? vegetation::Finish::autumn_leaf : vegetation::Finish::evergreen_leaf;
+        require(vegetation::cutout(vegetation::tag(expected)), "tree finish must use the leaf mask");
         for (const auto& part : parts) {
+            for (const auto c : part.colors) {
+                require(c.a == vegetation::tag(expected) || c.a == vegetation::tag(vegetation::Finish::bark),
+                        "tree species material tag");
+                tagged |= c.a == vegetation::tag(expected);
+            }
             const auto& v = part.surface.positions;
             for (std::size_t i = 0; i < v.size(); i += 3) {
                 const float y = v[i + 1] - p.ground;
@@ -78,6 +87,7 @@ int main() {
                     require(std::abs(d - 1.46f * p.radius()) < .001f, "root flare depends on spread");
             }
         }
+        require(tagged, "tree has no crown material");
     }
     for (int count : counts)
         require(count > 0, "missing plant family");
@@ -94,7 +104,8 @@ int main() {
                     m.normals == b[i].surface.normals && a[i].uv == b[i].uv,
                 "repeatable geometry");
         for (std::size_t j = 0; j < size; ++j) {
-            require(ColorIsEqual(a[i].colors[j], b[i].colors[j]) && a[i].colors[j].a <= 3, "leaf finish");
+            require(ColorIsEqual(a[i].colors[j], b[i].colors[j]) &&
+                        a[i].colors[j].a <= vegetation::tag(vegetation::Finish::evergreen_leaf), "leaf finish");
         }
         for (const auto* values : {&m.positions, &m.normals, &a[i].uv})
             for (float x : *values)

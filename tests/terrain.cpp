@@ -237,6 +237,24 @@ int main() {
     const char* streets[]{"--roads", "--seed", "42"};
     const char* conflict[]{"--roads", "--terrain"};
     const char* gray_seed[]{"--graybox", "--seed", "2"};
+    const char* climate_args[]{"--hour", "5.5", "--day", "344", "--day-rate", "0",
+                               "--weather-seconds", "900", "--coast"};
+    const char* climate_nan[]{"--hour", "nan"};
+    const char* climate_duplicate[]{"--hour", "15", "--hour", "7"};
+    const char* climate_conflict[]{"--graybox", "--day", "6"};
+    const char* fixed_conflict[]{"--fixed-light", "--hour", "6"};
+    const char* fixed[]{"--fixed-light"};
+    const char* low[]{"--no-shadows", "--mute", "--transform-seconds", "42"};
+    const char* bad_transform[]{"--terrain", "--transform-seconds", "42"};
+    const auto weather = parse_options(climate_args);
+    check(weather && weather->hour == 5.5 && weather->day == 344 &&
+              weather->day_rate == 0 && weather->weather_seconds == 900 &&
+              !parse_options(climate_nan) && !parse_options(climate_duplicate) &&
+              !parse_options(climate_conflict) && !parse_options(fixed_conflict) &&
+              parse_options(fixed)->fixed_light && parse_options(low)->no_shadows &&
+              parse_options(low)->mute && parse_options(low)->transform_seconds == 42 &&
+              !parse_options(bad_transform),
+          "climate command line validation");
     const auto selected = parse_options(explicit_seed);
     check(parse_options({})->scene == Scene::coast &&
               parse_options(buildings)->scene == Scene::buildings && parse_options(buildings)->seed == 305 &&

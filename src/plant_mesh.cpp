@@ -24,7 +24,7 @@ Color tint(Color c, float k) {
 }
 
 // Colour has a separate channel from branching. The alpha byte selects
-// solid, leaf, flowering leaf or bark in the vegetation material.
+// solid, leaf, flower, bark and seasonal leaf classes in the vegetation material.
 Color summer(const Plant& p) {
     const auto key = static_cast<unsigned>(p.id >> 32);
     const float warm = .42f + .48f * terrain::noise(key + 121, p.base.x / 37, p.base.y / 37) +
@@ -33,13 +33,17 @@ Color summer(const Plant& p) {
     const auto color = [&]() -> Color {
         switch (p.kind) {
         case Kind::pine:
-            return light ? Color{77, 126, 69, 1} : Color{45, 98, 72, 1};
+            return light ? Color{77, 126, 69, tag(Finish::evergreen_leaf)}
+                         : Color{45, 98, 72, tag(Finish::evergreen_leaf)};
         case Kind::spire:
-            return light ? Color{74, 116, 52, 1} : Color{45, 93, 65, 1};
+            return light ? Color{74, 116, 52, tag(Finish::evergreen_leaf)}
+                         : Color{45, 93, 65, tag(Finish::evergreen_leaf)};
         case Kind::deciduous:
-            return light ? Color{134, 169, 71, 1} : Color{101, 157, 65, 1};
+            return light ? Color{134, 169, 71, tag(Finish::autumn_leaf)}
+                         : Color{101, 157, 65, tag(Finish::autumn_leaf)};
         case Kind::broadleaf:
-            return light ? Color{92, 139, 63, 1} : Color{64, 123, 74, 1};
+            return light ? Color{92, 139, 63, tag(Finish::evergreen_leaf)}
+                         : Color{64, 123, 74, tag(Finish::evergreen_leaf)};
         case Kind::herb:
             return light ? Color{157, 166, 76, 0} : Color{98, 136, 51, 0};
         case Kind::hedge:
@@ -377,7 +381,11 @@ std::vector<buildings::Batch> woodland(std::span<const terrain::Section> land, t
             const float cover = terrain::noise(seed + 215, p.x * .018f, p.z * .018f);
             if (chance > density + cover * .17f) continue;
             Sequence seq{seed ^ static_cast<unsigned>(i) * 417173u};
-            const auto c = tint(Color{52, 95, 52, 1}, 1 + .26f * cover + seq.range(-.17f, .16f));
+            // The same anchor and spray geometry; a deterministic minority of
+            // regional crowns are deciduous rather than every hillside turning.
+            const auto finish = streets::variation(seed + 413, q) < .29f
+                ? Finish::autumn_leaf : Finish::evergreen_leaf;
+            const auto c = tint(Color{52, 95, 52, tag(finish)}, 1 + .26f * cover + seq.range(-.17f, .16f));
             const float w = seq.range(4, 8) * (d > 600 ? 1.3f : 1.f - .39f * fringe);
             const float h = seq.range(4.7f, 9.f);
             const auto dir = axis(seq.next() * PI);

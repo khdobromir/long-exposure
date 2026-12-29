@@ -22,7 +22,7 @@ struct Audit {
         for (auto index : m.indices)
             geometry += index >= n;
         for (auto c : b.colors)
-            geometry += c.a > 3;
+            geometry += c.a > vegetation::tag(vegetation::Finish::evergreen_leaf);
         for (const auto* values : {&m.positions, &m.normals, &b.uv})
             for (float x : *values)
                 geometry += !std::isfinite(x);

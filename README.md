@@ -1,7 +1,7 @@
 # Long Exposure
 
 > [!NOTE]
-> You can walk past hillside homes, shops and apartments on the way to the waterfront, then fly over the channel to look back at the town. Photography and the living city are still in development.
+> The first photographic district is playable: explore the hillside and waterfront, watch its weather and inhabitants, and record long exposures. The larger city, additional districts and production polish remain in development.
 
 Long Exposure is a first-person photography game set in a fictional contemporary Japanese coastal city. Narrow lanes wind up from a busy commercial waterfront into quiet hillside neighborhoods. A familiar street may look a little different when you return.
 
@@ -20,6 +20,64 @@ For a long descent on seed 42, follow the western road downhill to the local str
 Use `--graybox` to walk a separate, authored 180 m district with houses and overhead wires. Follow them downhill to the tram street, then turn east and climb the paved cut near X = 15 m. The rotating primitives in `--reference` provide a graphics check.
 
 The prototype uses C++26, raylib, OpenGL 3.3 and GLSL 330. The target is 60 FPS at 1920 × 1080 on a Ryzen 5 7430U with integrated Radeon Vega 7 graphics.
+
+## Photograph the changing district
+
+Press F to enter the viewfinder. Compose with the same precise movement and zoom as exploration.
+The arrow keys select shutter duration (1/1000 s to 8 s) and ISO (50 to 800). Space opens the
+shutter and holds the camera exactly still while the living scene continues. The exposure is
+a time-weighted accumulation of rendered light, not a filter applied to a single screenshot.
+Review the result, press Enter to save a PNG and JSON sidecar, or Space to compose again.
+U opens the saved photographs; browse with Left/Right and close with U. On Linux they live in
+`$XDG_DATA_HOME/long-exposure/photographs` or `~/.local/share/long-exposure/photographs`.
+The camera uses the actual drawable aspect and size up to 1920×1080.
+See [Photography](docs/PHOTOGRAPHY.md).
+
+J opens the optional field notebook in the coastal scene. Visit the generated lookout,
+stairs, tram street and waterfront on foot; photographs taken nearby mark observed places.
+The notebook is stored per seed under the same application data directory. It does not
+block walking, flight or photography behind an artificial quest or rating.
+
+Watch two tram services, walkers and a channel launch follow independent journeys.
+The [living district](docs/LIFE.md) moves at real simulation speed, independently of the
+accelerated sun. [Architecture](docs/TRANSFORMATION.md) gradually changes in individual
+roof and facade details; movement slows near the observer so a composed shot remains stable.
+Per-seed architectural ages are checkpointed every 30 simulated seconds and at normal exit;
+an explicit debug seek leaves saved ages untouched.
+[Environmental sound](docs/SOUND.md) follows weather, shoreline, surfaces and nearby actors.
+The sound is entirely original and does not include music.
+
+## Light and weather
+
+The coastal district has a local solar clock at the approximate latitude and longitude of Onomichi.
+Wait at a viewpoint to watch sun and shade change, or walk between slowly moving weather regions.
+The clock advances two virtual minutes per real second during exploration. Weather uses a separate
+real-time clock; stopping or stepping the sun does not accelerate the weather. Seasonal dates are
+held until chosen explicitly in this prototype. The initial civil hour is 16:00 JST, date day 104
+and weather coordinate 850 seconds (all independently selectable).
+
+For repeatable lighting and climate studies:
+
+```sh
+./build/release/long-exposure --coast --seed 42 --hour 17.5 --day 104 --day-rate 0
+./build/release/long-exposure --coast --seed 42 --hour 5.2 --day 172 --day-rate 0 --weather-seconds 900
+./build/release/long-exposure --buildings --fixed-light
+```
+
+All procedural scenes accept `--hour` (0 ≤ JST hour < 24), `--day` (0 ≤ day of an idealized
+365-day year < 365, January 1 = 0), `--day-rate` (0–60 virtual minutes per real second) and
+`--weather-seconds` (0 ≤ elapsed simulated real seconds < 31536000). These are independent,
+optional initial conditions; none alters world geometry or moves the observer. `--fixed-light`
+uses a constant scene lighting preset without the climate simulation and cannot be combined
+with those clock options. F3 displays conditions at the observer, not a city-wide forecast.
+
+See [Climate](docs/CLIMATE.md) and [Lighting](docs/LIGHTING.md) for the solar coordinate convention,
+weather rules, render model and limits. No historical weather data are downloaded.
+
+`--no-shadows` or Z switches off the cast-shadow pass without disabling the ambient, sunlight,
+weather or materials. `--mute` deliberately skips initializing an audio device; K toggles
+mute during normal audio-enabled play. In the two built scenes, `--transform-seconds S` seeks
+the architecture's independent starting ages for repeatable comparisons (`0 ≤ S < 31536000`).
 
 ## Requirements
 
@@ -61,6 +119,18 @@ ctest --test-dir build/clang --output-on-failure
 
 Windows is a secondary, unverified target. Use the same Ninja presets in a C++26-capable toolchain shell and run `./build/debug/long-exposure.exe`. When moving the executable, take the staged `assets/` directory from the build with it. CMake fills in shared shader definitions during the build. Rebuild and restart after shader edits. The working directory does not matter.
 
+To produce a portable local install tree (rather than moving just the executable):
+
+```sh
+cmake --preset release
+cmake --build --preset release --parallel 2
+cmake --install build/release --prefix build/package/long-exposure
+./build/package/long-exposure/long-exposure
+```
+
+The packaged tree contains generated shaders, original audio, documentation and dependency notices.
+It still requires compatible OS/graphics/audio system libraries. A missing audio device is nonfatal.
+
 ## Controls
 
 | Input | Effect |
@@ -73,7 +143,7 @@ Windows is a secondary, unverified target. Use the same Ninja presets in a C++26
 | Q / E | Descend / ascend in aerial mode (up to Y = 380 m on the coast, 120 m above local grade elsewhere) |
 | R | Reset to the current walking view, including the selected coastal lookout with buildings active |
 | F1 | Release the cursor and pause exploration / recapture and resume |
-| F2 | Procedural scenes. Cycle shaded, elevation, slope and normal views |
+| F2 | Procedural scenes (outside camera). Cycle shaded, elevation, slope and normal views |
 | F3 | Toggle frame, camera and scene data. Starts hidden in the two built scenes. Includes frontage and sightlines, plus grid scales, mesh costs and path coordinates on the coast |
 | F4 | Procedural scenes. Toggle 2 m minor and 10 m major contours |
 | F5 / F6 | Procedural scenes. Regenerate with next / previous seed, wrapping at the limits |
@@ -90,6 +160,18 @@ Windows is a secondary, unverified target. Use the same Ninja presets in a C++26
 | P | In `--coast`, `--buildings`, `--parcels` or `--streets`, compare primary roads and restore the previous district. B pauses on primary roads. P and B reset L and F9 |
 | F10 | In any network, compare with original terrain. C, G, H, B, P, F9, L, M and N pause until restored |
 | F11 | Switch between windowed and fullscreen |
+| F | Enter/leave photographic viewfinder; during capture exit also cancels the unsaved shot |
+| Arrow keys | In viewfinder: Up/Down shutter, Left/Right ISO. In photograph gallery: Left/Right browse |
+| Space | Open shutter in viewfinder / compose again from review |
+| Enter | Save reviewed photograph and metadata |
+| Backspace | Cancel an exposure or return from review to viewfinder |
+| U | Open/close saved photographs |
+| J | Coastal scene: open/close field notebook |
+| K / - / = | Toggle mute / lower or raise sound volume by 10% |
+| Z | Toggle cast shadows for lower rendering load |
+| T | Procedural scenes. Hold/resume the virtual solar clock; weather keeps evolving |
+| [ / ] | Step the local solar clock backward / forward by one hour |
+| , / . | Change the selected seasonal date by 30 days; independent weather clock is preserved |
 | V | Toggle requested VSync outside benchmark mode (on initially); the normal cap remains active |
 | Esc or close window | Quit |
 

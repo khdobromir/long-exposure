@@ -32,7 +32,7 @@ inline bool planting_hit(const terrain::Field& field, Ray ray, float& distance) 
             const auto h = GetRayCollisionTriangle(ray, u, v, w);
             if (!h.hit || h.distance >= distance) continue;
             const auto kind = batch.colors[a].a;
-            if (kind == 1 || kind == 2) {
+            if (vegetation::cutout(kind)) {
                 const auto f = Vector3Barycenter(h.point, u, v, w);
                 const auto texel = [&](std::size_t axis) {
                     const float t = batch.uv[a * 2u + axis] * f.x + batch.uv[b * 2u + axis] * f.y +

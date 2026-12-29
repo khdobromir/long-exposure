@@ -5,6 +5,7 @@ in vec3 normal; // shallow fraction, signed distance to the quay, shelf
 uniform vec3 eye;
 uniform float seconds;
 out vec4 finalColor;
+@LIGHTING@
 
 // Reduce unresolved wave slopes before evaluating the reflection. Integer
 // phase speeds in a 128 second cycle make the time wrap continuous.
@@ -45,22 +46,29 @@ void main() {
     slope += wave(vec2(7.7,10.8),0.032,114.0,time,drift*6.0-swell*6.0);
     slope += wave(vec2(-4.2,21.4),0.027,-129.0,time,drift*5.0+swell*7.0);
     slope += wave(vec2(-13.1,43.2),0.031,131.0,time,drift*9.0);
-    slope *= 0.94+0.94*gust+0.52*breeze;
+    slope *= (0.65+climateVisual.w*1.35)*(0.94+0.94*gust+0.52*breeze);
     vec3 n = normalize(vec3(slope.x,1.0,slope.y));
     vec3 r = reflect(-v,n);
     float fresnel = 0.10 + 0.84 * pow(1.0-clamp(dot(n,v),0.0,1.0),4.0);
     float shelf = clamp(normal.x + 0.045*swell + 0.04*drift,0.0,1.0);
-    vec3 sea = mix(vec3(0.045,0.30,0.46), vec3(0.055,0.47,0.49), shelf);
-    vec3 reflection = mix(vec3(0.20,0.43,0.54),vec3(0.67,0.82,0.91),smoothstep(0.0,0.26,r.y));
-    reflection = mix(reflection,vec3(0.12,0.33,0.36),
-                     normal.z*(1.0-smoothstep(0.01,0.24,r.y))*0.84);
-    vec3 color = mix(sea,reflection,fresnel);
-    color += vec3(0.046,0.082,0.083)*(gust+1.25*breeze)*(1.0-smoothstep(1.2,8.0,pixel));
-    color += vec3(0.72,0.86,0.94)*0.22*smoothstep(0.075,0.132,dot(slope,vec2(0.52,0.86)));
-    color += vec3(0.4,0.73,0.84) * dot(slope, vec2(0.48,0.77));
-    float sun = max(dot(r,normalize(vec3(-0.88,0.82,-0.37))),0.0);
-    color += vec3(1.0,0.91,0.72) * (0.25*pow(sun,60.0)+0.55*pow(sun,280.0));
-    color *= mix(0.48,1.0,smoothstep(0.0,2.4,normal.y+0.12*drift));
-    float haze = 1.0-exp(-d*0.0004);
-    finalColor = vec4(mix(color,vec3(0.84,0.905,0.93),mix(haze,1.0,smoothstep(4500.0,7800.0,d))),1.0);
+    vec3 sea = mix(vec3(0.035,0.26,0.39),vec3(0.055,0.43,0.43),shelf);
+    float day=clamp(luminance(skyHorizon)*1.30,.065,1.);
+    sea*=.34+.66*day;
+    sea*=mix(vec3(.82,.93,1.),vec3(.93,1.02,.98),shelf);
+    vec3 reflection=skyColor(r);
+    // Broad reflection of the channel horizon, with woodland absorption and
+    // localized sun glitter. The wave normal, not a screen overlay, steers both.
+    reflection=mix(reflection,vec3(.07,.20,.27)*day,normal.z*(1.-smoothstep(.015,.25,r.y))*.72);
+    float cloud=localClimate(p+r.xz*360.).x;
+    float veil=smoothstep(.38,.72,weatherNoise(p*.003+r.xz*19.+cloudSeconds*.0025))*cloud;
+    reflection=mix(reflection,mix(fogColor*.58,skyHorizon*.92,.66),veil*.56);
+    vec3 color=mix(sea,reflection,fresnel);
+    color+=vec3(.042,.077,.081)*(gust+breeze*.95)*(1.-smoothstep(1.2,8.,pixel))*day;
+    vec3 spark=displayRGB(sunlight*.45);
+    float sun=max(dot(r,sunDirection),0.);
+    float glitter=(.18*pow(sun,mix(105.,48.,climateVisual.w))+.91*pow(sun,230.));
+    color+=spark*glitter*solarVisibility(position,vec3(0,1,0))*cloudLight(p);
+    color+=vec3(.19,.28,.31)*dot(slope,vec2(.48,.77))*day;
+    color*=mix(.48,1.,smoothstep(0.,2.4,normal.y+.12*drift));
+    finalColor=vec4(atmospheric(color,position,eye,true),1.);
 }
