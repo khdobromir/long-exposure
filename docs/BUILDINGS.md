@@ -1,6 +1,6 @@
 # Buildings on the hillside
 
-Use `--buildings --seed 42` to explore the district alone. The default [coastal scene](COAST.md) uses the same buildings. Press H to see the same sites as plain massing and again to restore their facades. N clears the buildings to reveal the terraces. M shows the full candidate volumes and returns to the previous layer. Only the architectural layer has building collision. F3 reports the nearest frontage, dimensions, door coordinates, storeys and roof, or the reason for an open site. L includes rejected land proposals. See the [controls](../README.md#controls) for the other comparisons.
+Use `--buildings --seed 42` to explore the district alone. The default [coastal scene](COAST.md) uses the same buildings. Press H to see the same sites as plain massing and again to restore their facades. N clears the buildings, property walls and stair guards to reveal the terraces. M shows the full candidate volumes and returns to the previous layer. Only the architectural layer has building collision. F3 reports the nearest frontage, dimensions, door coordinates, storeys and roof, or the reason for an open site. L includes rejected land proposals. See the [controls](../README.md#controls) for the other comparisons.
 
 ## From plot to silhouette
 
@@ -12,8 +12,8 @@ The street class, corner exposure, use, width, depth and landing access constrai
 
 | Family | Floors | Form | Seed 42 |
 | --- | ---: | --- | ---: |
-| Older house | 1–2 | Warm base, broad pitched eaves, occasional lower apron | 58 |
-| Contemporary house | 1–2 | Pale walls, flat, shed or gable roof | 33 |
+| Older house | 1–2 | Warm base, broad pitched eaves, occasional lower apron | 60 |
+| Contemporary house | 1–2 | Pale walls, flat, shed or gable roof | 32 |
 | Hillside house | 1–3 | Narrow pad, low roofs at landings, stepped upper floor | 75 |
 | Row shop | 2–3 | Wide opening, shallow gable or parapet | 44 |
 | Contemporary commerce | 2–5 | Recessed floor edges, flat roof | 48 |
@@ -25,7 +25,7 @@ Residential floor heights are 2.72–3.15 m. Shop and apartment ground floors ri
 
 The layout checks the overlook centre, the longest stair near its top and partway down, a high junction and the overlook rim. For each viewpoint it tries 41 low targets from the middle of the plain outwards. A sampled ground test discards already hidden directions. Segment clipping against oriented solids finds likely obstructions. A trial can shorten the rear, narrow one side or remove one floor. Each change costs one unit of the viewpoint budget, an open site costs three. The entire direction must fit the remaining budget to accept a trial. Apartments, corners, stair landings and the tram strip are protected from vacancy. The small budgets preserve enclosed places.
 
-F3 shows the final rim count with conservative solid bounds. The survey below intersects actual roof triangles and may see more. Neither test asserts a water view. The [coastal check](COAST.md#visibility-and-checks) targets the water directly.
+F3 shows the rim count from the original massing trials with conservative solid bounds. The survey below intersects actual roof triangles and may see more. Neither test asserts a water view. The [coastal check](COAST.md#visibility-and-checks) targets the water directly.
 
 ## Reading a street
 
@@ -39,6 +39,14 @@ Three probes per side and rear wall query nearby lots 2.8 m out. A close neighbo
 
 Houses can have a balcony on the first upper floor if the gate and entrance canopy are clear and there is no wraparound lower eave. The balcony projects 0.68–1.13 m from the wall, with a matching sliding door, slab and open or solid guard. Apartment modules repeat at roughly 3.35 m intervals in the existing 0.86 m recess, with concrete slabs and privacy dividers. Office floors have shallower recesses. Older shops can be shuttered or have sloping awnings. Hanging signs, fascia panels and awnings share an accent. Four geometric emblems give the shops identities without lettering.
 
+### Yards and landings
+
+[Frontages](../src/boundaries.cpp) use the fitted pad, entrance, family and a stable site identity. The gate stays open. Short returns can follow a side passage when there is room beside the house. Local checks protect nearby approaches and give the lower site ID priority along a shared side. High cuts and gardens favour longer returns. Shops and apartment doors face open aprons. View gaps and ungraded banks remain open.
+
+Each stair edge follows the actual flights and level landings. Bank height and a stable position sample choose between a low sill, a capped wall and a rail. The side facing an entrance breaks at the landing. A pair of short stone returns can continue from there to the gate. The original walking line, stair contact and gate widths stay fixed.
+
+After massing, two views along the longest stair project a band toward the channel. The generator compares its height at nearby corners with optional balconies, downpipes and private walls. It can omit a projection, lower a screen or use an open guard above a drop. The approximation does not guarantee visibility. Both surveys test mesh triangles including the gaps between rail bars. The contact model instead treats each rail as a continuous barrier in walking and flight. H retains the boundaries. N and M hide them and disable their contact.
+
 ## Geometry and contact
 
 [Mesh construction](../src/building_mesh.cpp) emits stair enclosures, parapet wells, gable ends, ridges, fascia, exposed undersides and entrance canopies. The long dimension usually sets the ridge. Short hips retain a ridge even on square plans. Sloped roofs have 0.16 m vertical thickness. Chamfered ridge and hip caps fit within the original height. Metal seams or overlapping courses of curved tiles follow each slope. Flat roofs can carry equipment behind the parapet and an access door on the stair enclosure. Available pad clearance limits the eaves. Compatible ground and upper rectangles leave only the exposed ledge or soffit to close between floors. A small contact gradient uses the spare alpha channel of the existing land mask. Wall shading follows the top edge of each storey.
@@ -47,64 +55,66 @@ The field shares a read-only layout. The renderer owns separate static indexed b
 
 [Architecture shading](../assets/shaders/architecture.frag) distinguishes plaster, concrete, timber, siding, trim, tile, metal, fabric, glass and equipment in one draw pass. Opaque glass blends a dark backing with a view-dependent sky and a simplified skyline. Sliding divisions, blinds and curtains are surface patterns. Repeated lines fade with their screen footprint. There are no interiors, actual reflected buildings or cast shadows. Fine edges can still shimmer in the distance. The meshes stay fixed at all viewing distances.
 
-[Walking](../src/exploration.cpp) resolves a 0.30 m disc against oriented bases and retaining edges in steps up to 0.14 m. Canopies and projections clear a standing observer. Flight tests vertical clearance against the base, upper volume, canopies, balcony, awning, hanging sign, roof and access volume. H keeps the detailed bounds in both views. The walking disc absorbs shallow trim and equipment without extra obstacles. Slopes, parapet wells and recessed upper bands have conservative outer bounds. Switching layers or replacing a scene resolves the walking pose and lifts an aerial camera clear of newly occupied space.
+[Walking](../src/exploration.cpp) resolves a 0.30 m disc against oriented bases, retaining edges, property walls and stair guards in steps up to 0.14 m. Canopies and projections clear a standing observer. Flight tests vertical clearance against the base, upper volume, canopies, balcony, awning, hanging sign, roof, access volume and solid boundaries. H keeps the detailed bounds in both views. The walking disc absorbs shallow trim and equipment without extra obstacles. Slopes, parapet wells and recessed upper bands have conservative outer bounds. Switching layers or replacing a scene resolves the walking pose and lifts an aerial camera clear of newly occupied space.
 
 ## Survey
 
 Build [building-metrics](../tests/building_metrics.cpp) in Release using the [README commands](../README.md#graphics-checks-and-limitations). The optional bounds are inclusive and default to 24 and 55. Invalid arguments return 2. A failed district returns 1. Audits check the parcel ID, oriented extents including projections, protected land, platform support, other approaches and structures, gate alignment, floor-relative glazing, balcony doors and clearance, mesh indexing, winding, top height and projected roof area. A simulated observer walks to each door from the street and back. The separate [parcel survey](PARCELS.md#survey-results) checks the underlying gates, retaining edges and routes.
 
-Seeds 0–135 and 300–311 produced 39,515 buildings on 40,110 sites. The remaining 595 were view gaps. All 148 districts passed. Repeating 8, 22, 42, 111, 122, 305 and 311 reproduced every non-timing column. These results cover a finite sample in one build environment.
+Seeds 0–135 and 300–311 produced 39,459 buildings on 40,052 sites. The remaining 593 were view gaps. All 148 districts passed. Repeating 24–55, 67 and 305 reproduced every non-timing column. These results cover a finite sample in one build environment.
 
 | Measure | Seed 42 | District mean |
 | --- | ---: | ---: |
-| Buildings | 267 | 266.99 |
-| West / east / lower | 97 / 74 / 96 | 91.92 / 78.18 / 96.89 |
-| Flat / gable / hip / shed | 87 / 93 / 59 / 28 | 91.30 / 101.99 / 46.21 / 27.49 |
-| One through six storeys | 41 / 167 / 29 / 22 / 6 / 2 | 45.49 / 159.57 / 32.86 / 19.71 / 8.20 / 1.16 |
-| Footprint area | 9,811 m² | 10,265 m² |
-| Private area covered | 44.16% | 45.10% |
-| Frontage, all routes / tram | 15.73% / 48.37% | 16.09% / 49.69% |
-| Mean / p95 height above pad | 8.17 / 14.88 m | 8.19 / 15.45 m |
+| Buildings | 268 | 266.61 |
+| West / east / lower | 97 / 75 / 96 | 91.61 / 78.14 / 96.86 |
+| Flat / gable / hip / shed | 89 / 92 / 62 / 25 | 91.35 / 101.74 / 46.03 / 27.49 |
+| One through six storeys | 41 / 168 / 29 / 22 / 6 / 2 | 45.30 / 159.41 / 32.84 / 19.70 / 8.20 / 1.16 |
+| Footprint area | 9,747 m² | 10,274 m² |
+| Private area covered | 43.98% | 45.11% |
+| Frontage, all routes / tram | 15.72% / 48.37% | 16.08% / 49.69% |
+| Mean / p95 height above pad | 8.16 / 14.88 m | 8.19 / 15.46 m |
 
-Coverage uses ground floors and all private land including gardens and gaps. Frontage sums base widths over twice the corresponding route length. The lower district starts at Z below −125 m. The other sites split at X = 0. Seed 22 has 347 buildings and 311 has 194. The eastern spur can be sparsely built.
+Coverage uses ground floors and all private land including gardens and gaps. Frontage sums base widths over twice the corresponding route length. The lower district starts at Z below −125 m. The other sites split at X = 0. Seed 22 has 347 buildings and 311 has 195. The eastern spur can be sparsely built.
 
 ### Sightlines
 
-From 1.65 m above walking grade, cast towards X = −200 to 200 m in 10 m steps at Z = −165 m. Ground and preview checks use 499 intermediate samples. Architectural hits use actual triangles behind a bounds test. The low target is at Y = 2 m, the elevated one at 20 m. Sky uses an upward slope of 0.27. A partial opening admits the elevated ray while blocking the low one. Near counts low directions with clear ground and a building hit within 15 m. Layers counts directions where a vertical fan sees roof surfaces of two or more distinct buildings first. The fan includes both targets and six steeper downward rays.
+From 1.65 m above walking grade, cast towards X = −200 to 200 m in 10 m steps at Z = −165 m. Ground and preview checks use 499 intermediate samples. Architectural hits use actual triangles behind a bounds test. The low target is at Y = 2 m, the elevated one at 20 m. Sky uses an upward slope of 0.27. A partial opening admits the elevated ray while blocking the low one. Near counts low directions with clear ground and a structure hit within 15 m. Layers counts directions where a vertical fan sees roof surfaces of two or more distinct buildings first. The fan includes both targets and six steeper downward rays.
 
 | Seed 42, directions out of 41 | Terraces | Preview | Built | Elevated | Sky | Near | Layers |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Rim | 41 | 7 | 7 | 24 | 41 | 0 | 0 |
 | Centre | 11 | 2 | 2 | 25 | 41 | 0 | 0 |
 | Long descent | 41 | 6 | 7 | 31 | 41 | 7 | 1 |
-| Intermediate landing | 41 | 4 | 6 | 31 | 41 | 0 | 3 |
+| Intermediate landing | 41 | 4 | 6 | 31 | 41 | 0 | 2 |
 
-The survey follows the longest stair in each district. The mean rim count rose from 6.53 with previews to 10.34 with detailed buildings. The [terrain and terrace limits](PARCELS.md) still matter. Seeds 8, 20, 41, 122 and 301 have no clear low targets from the centre even with bare terraces. A clear ray describes a direction through this district only.
+The survey follows the longest stair in each district. The mean rim count rose from 6.54 with previews to 10.36 with detailed buildings. The [terrain and terrace limits](PARCELS.md) still matter. Twelve seeds, including 8, 20, 41, 122 and 301, have no clear low targets from the centre even with bare terraces. A clear ray describes a direction through this district only.
 
 ### Cost
 
-The Release survey generated both layers on replacement. The detailed meshes ranged from 284,728 to 455,964 triangles in 9–14 indexed batches. On 42 the detailed layer uses 722,288 vertices and 359,440 triangles in 12 batches, about 26.9 MiB of arrays. The resident comparison adds 42,512 vertices and 21,104 triangles in one batch. The layout adds 39,200 bytes. These counts exclude allocator overhead and driver storage.
+The detailed layer including yard walls and stair guards ranged from 302,750 to 487,738 triangles in 10–16 indexed batches. On seed 42 it uses 778,576 vertices and 387,526 triangles in 13 batches, about 28.9 MiB of arrays. One shared batch supplies 27,908 of those triangles. The resident H comparison adds 42,684 vertices and 21,188 triangles in one further batch. Layout storage is about 196 KiB. These estimates exclude driver and allocator overhead.
 
-On a Ryzen 5 7430U, complete coastal CPU generation over the same 148 seeds averaged 472.13 ms with p95 508.88 ms. Architecture took 53.63 ms on average, including layout, pad shading and both meshes. These times exclude upload and validation. Synchronous changes can interrupt movement.
+On a Ryzen 5 7430U, a warmed Release run over the same 148 seeds averaged 479.18 ms for complete coastal CPU generation, with a median of 476.15 ms and p95 of 516.44 ms. Architecture averaged 58.31 ms including layout, pad shading, both building meshes and boundaries. Regional generation averaged 128.55 ms. These measurements exclude upload and audits. The slowest seed was 305 at 698.25 ms. In all, 24 seeds exceeded 500 ms. Power management matters. Two runs starting with little or no warm-up on battery averaged 499.68 and 495.64 ms.
 
-On the integrated Radeon, a focused 1920 × 1080 Release run used native Wayland, Mesa 26.3.3, the statistics overlay, VSync requested and the 60 FPS limiter. Times below are milliseconds. Intervals include presentation and sleep. CPU is main-thread time. Scene GPU uses an OpenGL elapsed query. Architecture GPU uses timestamps around the building batches. Both exclude the overlay.
+The table reports visible, focused 1920 × 1080 Release measurements on battery under native Wayland with integrated Radeon graphics, Mesa 26.3.3, the statistics overlay, VSync requested and the 60 FPS limiter. Times are milliseconds. Intervals include presentation and sleep. CPU measures main-thread work. An OpenGL elapsed query covers the scene. Timestamps isolate the architecture draws including shared boundaries. Both GPU measurements exclude the overlay.
 
 | View | Frames | Mean interval | p95 | CPU | Scene GPU | Architecture GPU |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Close entrance | 240 | 16.77 | 17.04 | 0.67 | 3.20 | 1.28 |
-| House row | 240 | 16.79 | 17.09 | 0.74 | 2.66 | 1.08 |
-| Apartments | 240 | 16.76 | 17.01 | 0.68 | 2.67 | 1.14 |
-| Roofscape | 240 | 16.76 | 16.82 | 0.68 | 4.71 | 1.16 |
-| Avenue | 240 | 16.78 | 17.07 | 0.66 | 3.59 | 1.06 |
-| Local street | 240 | 16.76 | 17.04 | 0.65 | 3.79 | 0.92 |
-| Stair ascent | 723 | 16.77 | 17.06 | 0.69 | 3.27 | 0.93 |
-| Stair descent | 723 | 16.77 | 17.05 | 0.69 | 4.49 | 1.06 |
-| Promenade | 240 | 16.78 | 17.07 | 0.69 | 2.63 | 0.88 |
-| Lookout | 240 | 16.76 | 17.02 | 0.68 | 3.83 | 0.98 |
-| Flight | 240 | 16.75 | 16.84 | 0.66 | 3.97 | 0.79 |
-| Low over water | 240 | 16.75 | 16.84 | 0.62 | 3.79 | 0.78 |
-| Regional panorama | 240 | 16.75 | 16.78 | 0.64 | 3.81 | 0.81 |
-| All exploration | 4,086 | 16.77 | 17.05 | 0.68 | 3.64 | 0.99 |
-| Original nine routes | 3,126 | 16.77 | 17.05 | 0.67 | 3.75 | 0.94 |
+| Close entrance | 240 | 16.83 | 17.09 | 1.16 | 6.45 | 2.56 |
+| House row | 240 | 16.84 | 17.09 | 1.16 | 4.86 | 2.04 |
+| Apartments | 240 | 16.81 | 17.04 | 1.12 | 4.82 | 2.19 |
+| Roofscape | 240 | 16.80 | 16.99 | 1.14 | 9.92 | 1.89 |
+| Avenue | 240 | 16.83 | 17.02 | 1.14 | 7.28 | 1.77 |
+| Local street | 240 | 16.80 | 17.00 | 1.07 | 7.91 | 1.60 |
+| Stair ascent | 721 | 16.82 | 17.05 | 1.13 | 6.67 | 1.76 |
+| Stair descent | 722 | 16.80 | 16.98 | 1.13 | 9.85 | 1.95 |
+| Promenade | 240 | 16.86 | 17.11 | 1.14 | 4.70 | 1.46 |
+| Lookout | 240 | 16.81 | 17.03 | 1.12 | 7.33 | 1.36 |
+| Flight | 240 | 16.82 | 17.05 | 1.14 | 8.02 | 1.26 |
+| Low over water | 240 | 16.81 | 17.05 | 1.12 | 7.87 | 1.26 |
+| Regional panorama | 240 | 16.82 | 17.03 | 1.13 | 7.76 | 1.26 |
+| All exploration | 4,083 | 16.82 | 17.05 | 1.13 | 7.44 | 1.75 |
+| Original nine routes | 3,123 | 16.82 | 17.04 | 1.13 | 7.73 | 1.62 |
 
-The last row excludes the first four pans for comparison with the [plain massing run](COAST.md#cost). Mean scene GPU time on those routes rose from 2.92 to 3.75 ms. Peak visible process RSS including driver allocations rose from about 172 to 204.5 MiB. Four separate frames with seed changes averaged 433.85 ms. A capped run cannot establish maximum throughput.
+The last row excludes the first four pans. On the same nine routes in the same battery session, the previous detailed district averaged 16.82 ms per frame, 1.13 ms CPU and 7.36 ms scene GPU. The new scene submits 1,048,011 triangles in 32 mesh draws on seed 42, up from 1,019,737 in 31. Peak visible process RSS including driver storage rose from 199.8 to 205.8 MiB. No ordinary frame exceeded 20 ms in either run. A capped run cannot establish maximum throughput.
+
+Synchronous replacement interrupts movement. Four visible seed-change frames averaged 723.09 ms. A separate set of twelve warmed replacements in a hidden window averaged 477.06 ms to return, including 8.38 ms for upload submission. The seed mix, power state and measurement boundaries differ.

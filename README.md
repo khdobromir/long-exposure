@@ -13,7 +13,7 @@ Start on the hillside overlooking the roofs, channel and islands. Follow the res
 
 The detailed district spans 400 × 400 metres. The waterfront adds 11–52 m on the channel side. Tab lets you fly out over the water. The [distant shores and islands](docs/COAST.md) are scenery. Press C to compare the district alone. Press H to hide or restore facade and roof details without moving the camera. Press N to see just the terraces. M temporarily replaces either view with plain, noncolliding development volumes. Use B to remove development, P to see primary roads and F10 to see the terrain before construction.
 
-For a long descent on seed 42, follow the western road downhill to the local street near (−112, 56). Follow it east to (−92, 42) and take the concrete path toward the valley. The staircase drops about 14 m in seven flights. F3 shows your coordinates in X, Y, Z order. The pairs here give X and Z in metres.
+For a long descent on seed 42, follow the western road downhill to the local street near (−112, 56). Follow it east to (−92, 42) and take the concrete path toward the valley. Descend about 14 m in seven flights, past the capped walls and side gates. Turn around at the lower landing for a view up between the houses. F3 shows your coordinates in X, Y, Z order. The pairs here give X and Z in metres.
 
 Use `--graybox` to walk a separate, authored 180 m district with houses and overhead wires. Follow them downhill to the tram street, then turn east and climb the paved cut near X = 15 m. The rotating primitives in `--reference` provide a graphics check.
 
@@ -57,7 +57,7 @@ cmake --build build/clang
 ctest --test-dir build/clang --output-on-failure
 ```
 
-Windows is a secondary, unverified target. Use the same Ninja presets in a C++26-capable toolchain shell and run `./build/debug/long-exposure.exe`. Keep `assets/` beside the executable when moving it. Rebuild and restart after shader edits; the working directory does not matter.
+Windows is a secondary, unverified target. Use the same Ninja presets in a C++26-capable toolchain shell and run `./build/debug/long-exposure.exe`. When moving the executable, take the staged `assets/` directory from the build with it. CMake fills in shared shader definitions during the build. Rebuild and restart after shader edits. The working directory does not matter.
 
 ## Controls
 
@@ -80,9 +80,9 @@ Windows is a secondary, unverified target. Use the same Ninja presets in a C++26
 | F9 | Cycle road views through classes, graph, anchors, primary search and refinement, grades and cut/fill. The full network adds orientation, development depth, pedestrian links, landings and savings |
 | L | With parcels active, cycle regions, site types and boundaries, access and footprints, elevation, net cut/fill, walls, rejected proposals and off. L and F9 clear each other |
 | C | In `--coast`, hide or restore the surroundings. Returning restores a coastal position outside the smaller scene |
-| H | With buildings visible, compare [detailed facades](docs/BUILDINGS.md) and plain massing from the same camera. Both use the same collision |
+| H | With buildings visible, compare [detailed facades](docs/BUILDINGS.md) and plain massing from the same camera. Both keep the walls, stair guards and collision |
 | N | In `--coast` or `--buildings`, switch between architecture and bare terraces, clearing previews |
-| M | With plots active, toggle diagnostic volumes. Building collision follows the visible architecture |
+| M | With plots active, toggle diagnostic volumes. The preview hides buildings and boundaries and disables their collision |
 | B | In `--coast`, `--buildings` or `--parcels`, switch between plots and the same streets without development |
 | P | In `--coast`, `--buildings`, `--parcels` or `--streets`, compare primary roads and restore the previous district. B pauses on primary roads. P and B reset L and F9 |
 | F10 | In any network, compare with original terrain. C, H, B, P, F9, L, M and N pause until restored |
