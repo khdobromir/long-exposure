@@ -17,7 +17,8 @@ inline bool planting_hit(const terrain::Field& field, Ray ray, float& distance) 
             std::abs(ray.position.x + dx * dz - p.base.x) > r * (1 + std::abs(dx)))
             continue;
         const float y = ray.position.y + dy * dz - p.ground;
-        if (y > 1.08f * p.height + r * std::abs(dy) || y < -p.height * .08f - .05f - r * std::abs(dy))
+        // Folded low sprays extend below their anchor on sloping ground.
+        if (y > 1.08f * p.height + r * std::abs(dy) || y < -p.height * .27f - .05f - r * std::abs(dy))
             continue;
         const auto parts = vegetation::mesh({&p, 1});
         const auto& batch = parts.front();

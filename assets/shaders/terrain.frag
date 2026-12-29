@@ -254,9 +254,12 @@ vec3 hillside(vec3 n) {
     }
     if (planted && roadMode != -3) {
         float shade = shelter();
-        float grass = variation(axis*1.6)*.6 + variation(p*5.2)*.4;
-        grass = mix(grass,.5,smoothstep(.15,.8,footprint));
-        base *= .77 + .36*grass + .08*grain;
+        float bank = smoothstep(.3,.72,mottling + .38*(grain-.5));
+        float grass = variation(axis*2.7 + 2.0*grain);
+        float blades = variation(p*vec2(28.,19.) + 3.0*grass);
+        float detail = (grass-.5)*(1.0-smoothstep(.06,.32,footprint));
+        detail += .75*(blades-.5)*(1.0-smoothstep(.009,.042,footprint));
+        base *= mix(vec3(.86,.91,.89),vec3(1.09,1.04,.91),bank) + .35*detail;
         base = mix(base,vec3(.11,.19,.075),shade*.83);
     }
     return air(base * (vec3(0.36,0.44,0.58) + sun * vec3(1.12,1.01,0.74)));

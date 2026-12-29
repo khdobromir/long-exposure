@@ -96,8 +96,8 @@ public:
     bool parcel_scene() const { return scene_ == Scene::parcels || built_scene(); }
     void toggle_coast();
     void toggle_plants();
-    int plant_sections() const {
-        return field().plants() ? static_cast<int>(plants_.size() + (field().coastal() ? woodland_.size() : 0)) : 0;
+    std::size_t plant_sections() const {
+        return field().plants() ? plants_.size() + (field().coastal() ? woodland_.size() : 0) : 0;
     }
     Vector2 lookout() const { return lookout_; }
     Vector2 approaches() const { return approaches_; }
@@ -119,7 +119,8 @@ public:
         return static_cast<int>(comparing_
                                     ? comparison_.size()
                                     : (field().coastal() ? landscape_.size() + water_.size() : 0) +
-                                          static_cast<std::size_t>(plant_sections()) + meshes_.size() + streets_.size() + steps_.size() + sites_.size() +
+                                          plant_sections() + meshes_.size() + streets_.size() + steps_.size() +
+                                          sites_.size() +
                                           (preview() ? proxies_.size()
                                            : field().architecture()
                                                ? boundaries_.size() + hardware_.size() + wires_.size() +
@@ -127,12 +128,13 @@ public:
                                                : 0));
     }
     [[nodiscard]] int triangles() const {
-        return comparing_
-                   ? 2 * field().grid().nx * field().grid().nz
-                   : triangles_ + (field().plants() ? plant_triangles_ + (field().coastal() ? woodland_triangles_ : 0) : 0) + (field().coastal() ? landscape_triangles_ + water_triangles() : 0) +
-                         (preview()                ? proxy_triangles_
-                          : field().architecture() ? (detailed_ ? building_triangles_ : massing_triangles_)
-                                                   : 0);
+        if (comparing_) return 2 * field().grid().nx * field().grid().nz;
+        int total = triangles_;
+        if (field().coastal()) total += landscape_triangles_ + water_triangles();
+        if (field().plants()) total += plant_triangles_ + (field().coastal() ? woodland_triangles_ : 0);
+        if (preview()) total += proxy_triangles_;
+        if (field().architecture()) total += detailed_ ? building_triangles_ : massing_triangles_;
+        return total;
     }
     [[nodiscard]] TerrainTimings timings() const { return timings_; }
     void draw(const View& view, TerrainDisplay display) const;

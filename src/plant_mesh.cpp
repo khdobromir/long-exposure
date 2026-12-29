@@ -109,7 +109,9 @@ struct Builder {
             const float a = 2 * PI * static_cast<float>(k) / static_cast<float>(sides);
             const auto n = x * std::cos(a) + y * std::sin(a);
             for (int i = 0; i < count; ++i) {
-                vertex(j[i].p + n * j[i].radius, n, c);
+                const auto offset = n * j[i].radius;
+                // Bark needs no texture coordinates. Keep the ring offset separate from crown spread.
+                vertex(c.a == 3 ? j[i].p + up * offset.y : j[i].p + offset, n, c, offset.x, offset.z);
                 if (!i) continue;
                 int v = base + count * k + i, w = base + count * ((k + 1) % sides) + i;
                 tri(v - 1, w - 1, w);
@@ -137,9 +139,10 @@ struct Builder {
             auto out = Vector3CrossProduct(side, up);
             float slope = i == 0 ? .16f : seq.range(.77f, 1.08f);
             const auto ink = tint(c, seq.range(.79f, 1.12f));
-            spray(p + out * (width * .17f), side * (width * seq.range(.83f, 1.f)),
-                  out * (width * (i == 0 ? .87f : .38f)) + up * (slope * depth),
-                  up * (depth * .23f) + out * (width * .13f), ink);
+            const float offset = i == 0 ? .08f : .26f;
+            spray(p + out * (width * offset), side * (width * seq.range(.83f, 1.f)),
+                  out * (width * (i == 0 ? .87f : .21f)) + up * (slope * depth),
+                  up * (depth * .23f) + out * (width * .32f), ink);
         }
     }
     void tree(const Plant& p, Vector3 root, Color leaf, Sequence& seq) {
@@ -148,8 +151,9 @@ struct Builder {
         const Color bark = tint(pine ? Color{117, 81, 62, 3} : Color{104, 86, 71, 3}, seq.range(.72f, 1.12f));
         const float drift = r * seq.range(.04f, .16f);
         const auto lean = axis(seq.next() * 2 * PI) * drift;
-        const auto fork = root + up * (h * seq.range(.24f, .37f)) + lean * .18f;
-        const auto bend = root + up * (h * .57f) + lean * .46f;
+        const auto curve = Vector3CrossProduct(lean, up) * (tall ? .12f : .48f);
+        const auto fork = root + up * (h * seq.range(.24f, .37f)) + lean * .18f - curve * .36f;
+        const auto bend = root + up * (h * .57f) + lean * .46f + curve;
         const auto tip = root + up * (h * .86f) + lean;
         limb({{root - up * (t * 1.6f), 1.46f * t},
               {root + up * (t * 1.45f), t},
@@ -167,18 +171,18 @@ struct Builder {
             const auto a = v < .5f ? Vector3Lerp(fork, bend, 2 * v) : Vector3Lerp(bend, tip, 2 * v - 1);
             const float level = std::lerp(tall   ? .34f
                                           : pine ? .42f
-                                          : fan  ? .60f
+                                          : fan  ? .51f
                                                  : .49f,
                                           .85f, u) +
                                 seq.range(-.049f, .049f);
-            const float reach = (tall ? 1 - .74f * u : 1 - .56f * u * u) * seq.range(.42f, .61f);
+            const float reach = (tall ? 1 - .74f * u : 1 - .48f * u * u) * seq.range(.49f, .68f);
             const auto end = root + out * (r * reach) + up * (h * level) + lean * .54f;
             const float lift = h * seq.range(-.047f, .045f);
             const auto elbow = Vector3Lerp(a, end, .49f) + side * (r * seq.range(-.1f, .1f)) + up * lift;
             const float size = t * (tall ? .26f : .51f) * (1 - u * .61f);
             limb({{a, size}, {elbow, size * .66f}, {end, size * .15f}}, bark);
             const float width = r * seq.range(.30f, .39f) * (tall ? 1 - .61f * u : 1.f);
-            const float depth = h * (pine ? .069f : tall ? .107f : fan ? .107f : .156f);
+            const float depth = h * (pine ? .069f : tall ? .107f : fan ? .134f : .156f);
             const auto branch = tint(leaf, seq.range(.69f, .93f) + .23f * u);
             tuft(end, width * 1.11f, depth, branch, seq, 3);
             if (!tall && i % 2 == 0) {
@@ -206,8 +210,8 @@ struct Builder {
             const int k = start(21);
             for (int i = 0; i < 7; ++i) {
                 const auto d = axis(seq.next() * 2 * PI);
-                const auto cross = Vector3CrossProduct(d, up) * (w * .115f);
-                const auto foot = root - up * .041f;
+                const auto cross = Vector3CrossProduct(d, up) * (w * seq.range(.08f, .17f));
+                const auto foot = root + d * (w * .18f) - up * .041f;
                 vertex(foot - cross, d, tint(leaf, .52f));
                 vertex(foot + cross, d, tint(leaf, .52f));
                 const float length = h * seq.range(.53f, 1.f);
@@ -229,7 +233,7 @@ struct Builder {
         }
         if (p.kind != Kind::pot) {
             const auto stalk = std::min(w * .067f, .036f);
-            limb({{root - up * .09f, stalk}, {root + up * (.57f * h), stalk * .43f}}, Color{77, 66, 48, 3},
+            limb({{root - up * .09f, stalk}, {root + up * (.41f * h), stalk * .43f}}, Color{77, 66, 48, 3},
                  3);
         }
         if (p.kind == Kind::hedge) {
@@ -252,24 +256,17 @@ struct Builder {
             for (Id i = 0; i < set.size(); ++i) {
                 const auto kind = static_cast<Kind>(i);
                 const float width = kind == Kind::spire ? .21f : kind == Kind::shrub ? .89f : .36f;
-                Builder shapes;
                 for (auto& model : set[i]) {
+                    Builder shapes;
+                    shapes.capacity = kind >= Kind::shrub ? 48 : 512;
                     shapes.plant({key += 2654435761u, {}, 0, 1, width, kind});
-                    model = shapes.batches.front();
+                    model = std::move(shapes.batches.front());
                     auto& m = model.surface;
                     for (Id j = 0; j < model.colors.size(); ++j) {
-                        // Preserve true trunk diameter at the flared foot.
-                        const float scale =
-                            model.colors[j].a == 3 && m.positions[3 * j + 1] < .05f ? 1.f : width;
-                        m.positions[j * 3] /= scale;
-                        m.positions[j * 3 + 2] /= scale;
+                        m.positions[j * 3] /= width;
+                        m.positions[j * 3 + 2] /= width;
+                        m.normals[j * 3 + 1] /= width;
                     }
-                    auto& b = shapes.batches.front();
-                    b.colors.clear();
-                    b.surface.positions.clear();
-                    b.surface.normals.clear();
-                    b.uv.clear();
-                    b.surface.indices.clear();
                 }
             }
             return set;
@@ -291,15 +288,20 @@ struct Builder {
         out.indices.resize(offset + m.indices.size());
         for (Id j = 0; j < m.indices.size(); j++)
             out.indices[offset + j] = static_cast<unsigned short>(first + m.indices[j]);
+        const float aspect = p.spread / p.height;
         for (Id j = 0; j < model.colors.size(); j++) {
             const auto c = model.colors[j];
             const auto i = j * 3, k = (j + first) * 3;
-            const auto width = c.a == 3 && m.positions[i + 1] < .05f ? p.height : p.spread;
-            out.positions[k] = p.base.x + width * (spin.x * m.positions[i] - spin.z * m.positions[i + 2]);
+            float x = p.spread * m.positions[i], z = p.spread * m.positions[i + 2];
+            if (c.a == 3) {
+                x += p.height * model.uv[j * 2];
+                z += p.height * model.uv[j * 2 + 1];
+            }
+            out.positions[k] = p.base.x + spin.x * x - spin.z * z;
             out.positions[k + 1] = p.ground + p.height * m.positions[i + 1];
-            out.positions[k + 2] = p.base.y + width * (spin.z * m.positions[i] + spin.x * m.positions[i + 2]);
+            out.positions[k + 2] = p.base.y + spin.z * x + spin.x * z;
             out.normals[k] = spin.x * m.normals[i] - spin.z * m.normals[i + 2];
-            out.normals[k + 1] = m.normals[i + 1];
+            out.normals[k + 1] = aspect * m.normals[i + 1];
             out.normals[k + 2] = spin.z * m.normals[i] + spin.x * m.normals[i + 2];
             b.colors[first + j] = c.a == 3 ? c : tint(leaf, c.r / 180.f);
         }
@@ -369,9 +371,10 @@ std::vector<buildings::Batch> woodland(std::span<const terrain::Section> land, t
                 continue;
             const auto q = Vector2{p.x, p.z};
             const float chance = streets::variation(seed + 412, q);
-            if (chance > .38f) continue;
+            const float density = d < 600 ? .12f : d <= 1500 ? .27f : .15f;
+            if (chance > std::min(.38f, density + .17f)) continue;
             const float cover = terrain::noise(seed + 215, p.x * .018f, p.z * .018f);
-            if (chance > (d < 600 ? .12f : d <= 1500 ? .27f : .15f) + cover * .17f) continue;
+            if (chance > density + cover * .17f) continue;
             Sequence seq{seed ^ static_cast<unsigned>(i) * 417173u};
             const auto c = tint(Color{52, 95, 52, 1}, 1 + .26f * cover + seq.range(-.17f, .16f));
             const float w = seq.range(4, 8) * (d > 600 ? 1.3f : 1.f), h = seq.range(4.7f, 9.f);

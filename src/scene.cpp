@@ -132,11 +132,15 @@ TerrainScene::TerrainScene(Scene scene) : material_(LoadMaterialDefault()), scen
         foliage_ = LoadMaterialDefault();
         foliage_.shader = load_shader("vegetation.frag", "terrain.vert");
         if (!IsShaderValid(foliage_.shader) || foliage_.shader.id == rlGetShaderIdDefault()) return;
+        if (GetShaderLocation(foliage_.shader, "texture0") < 0 ||
+            GetShaderLocation(material_.shader, "texture1") < 0)
+            return;
         auto& mask = foliage_.maps[MATERIAL_MAP_DIFFUSE].texture;
         mask = LoadTextureFromImage({leaves.data(), vegetation::resolution, vegetation::resolution, 1,
                                      PIXELFORMAT_UNCOMPRESSED_R8G8B8A8});
         if (!IsTextureValid(mask)) return;
         GenTextureMipmaps(&mask);
+        if (mask.mipmaps <= 1) return;
         SetTextureFilter(mask, TEXTURE_FILTER_TRILINEAR);
         SetTextureWrap(mask, TEXTURE_WRAP_CLAMP);
         foliage_eye_ = GetShaderLocation(foliage_.shader, "eye");

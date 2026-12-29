@@ -1,4 +1,4 @@
-#include "vegetation.hpp"
+#include "vegetation_checks.hpp"
 #include "exploration.hpp"
 
 #include <cstdlib>
@@ -20,6 +20,11 @@ void contact(terrain::Field& field, const vegetation::Plant& tree) {
         return Vector2Distance(p, {eye.x, eye.z});
     };
     const float limit = tuning::radius + tree.radius();
+    const Ray ray{{p.x, tree.ground + .6f, p.y + 1}, {0, 0, -1}};
+    float reach = .5f;
+    require(!survey::planting_hit(field, ray, reach), "trunk beyond the target");
+    reach = 1.f;
+    require(survey::planting_hit(field, ray, reach) && reach < .9f, "solid trunk in survey");
     Observer walker(field, {{p.x, 0, p.y + 1}, 0});
     for (int i = 0; i < 10; ++i)
         walker.update({.forward = true}, .1f, true, {}, &field);
@@ -61,6 +66,18 @@ int main() {
         require(ids.insert(p.id).second, "duplicate identity");
         ++counts.at(static_cast<std::size_t>(p.kind));
         require(std::abs(field.ground(p.base.x, p.base.y) - p.ground) < .001f, "floating roots");
+        if (!p.tree()) continue;
+        const auto parts = vegetation::mesh({&p, 1});
+        for (const auto& part : parts) {
+            const auto& v = part.surface.positions;
+            for (std::size_t i = 0; i < v.size(); i += 3) {
+                const float y = v[i + 1] - p.ground;
+                const float d = Vector2Distance(p.base, {v[i], v[i + 2]});
+                require(d <= p.spread + .0001f && y <= 1.08f * p.height, "tree exceeds clearance");
+                if (y < 0)
+                    require(std::abs(d - 1.46f * p.radius()) < .001f, "root flare depends on spread");
+            }
+        }
     }
     for (int count : counts)
         require(count > 0, "missing plant family");

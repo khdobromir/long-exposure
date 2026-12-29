@@ -15,10 +15,11 @@ parcels::Quad bounds(Vector2 p, float r) {
 Vector2 horizontal(Vector3 p) {
     return {p.x, p.z};
 }
-float distance(Vector2 p, Vector2 a, Vector2 b) {
+float squared(float x) { return x * x; }
+float distance_squared(Vector2 p, Vector2 a, Vector2 b) {
     const auto d = b - a;
     const float t = Vector2DotProduct(p - a, d) / std::max(1e-8f, Vector2LengthSqr(d));
-    return Vector2Distance(p, a + d * std::clamp(t, 0.f, 1.f));
+    return Vector2DistanceSqr(p, a + d * std::clamp(t, 0.f, 1.f));
 }
 
 struct Chord {
@@ -126,7 +127,7 @@ struct Planner {
     Planner(const terrain::Field& f, const streets::District& district, Seed key)
         : field(f), plan(*f.development()), town(*f.architecture()), seed(key), bins(plan.bins.size()) {
         result.bins.resize(bins.size());
-        result.plants.reserve(6000);
+        result.plants.reserve(12000);
         const auto hill = terrain::coast.terraces.front();
         auto protect = [&](Vector2 p, bool city, bool sea) {
             const roads::Point eye{p, f.ground(p.x, p.y) + tuning::eye};
@@ -218,12 +219,13 @@ struct Planner {
         }
         for (auto id : bin.wires) {
             const auto& w = town.utilities.spans[id];
-            if (distance(p.base, horizontal(w.a), horizontal(w.b)) > p.spread + .32f) continue;
+            if (distance_squared(p.base, horizontal(w.a), horizontal(w.b)) > squared(p.spread + .32f))
+                continue;
             auto last = w.a;
             for (int i = 1; i <= w.segments; ++i) {
                 const auto q = w.point(static_cast<float>(i) / static_cast<float>(w.segments));
                 if (top + .23f >= std::min(q.y, last.y) && p.ground - .23f <= std::max(q.y, last.y) &&
-                    distance(p.base, horizontal(last), horizontal(q)) < p.spread + .21f + w.radius)
+                    distance_squared(p.base, horizontal(last), horizontal(q)) < squared(p.spread + .21f + w.radius))
                     return false;
                 last = q;
             }
@@ -270,9 +272,9 @@ struct Planner {
         }
         for (auto id : bin.walls) {
             const auto& w = town.boundaries[id];
-            const float gap = distance(p.base, w.a, w.b) - w.half;
-            if (gap < foot) return false;
-            if (gap < p.spread &&
+            const float d = distance_squared(p.base, w.a, w.b);
+            if (d < squared(foot + w.half)) return false;
+            if (d < squared(p.spread + w.half) &&
                 p.ground + (p.tree() ? .20f * p.height : 0) < std::max(w.low, w.high) + w.height &&
                 top > std::min(w.low, w.high))
                 return false;
@@ -288,15 +290,15 @@ struct Planner {
             return false;
         auto& bin = bins[static_cast<Id>(plan.bin(at))];
         const auto hill = terrain::coast.terraces.front();
-        if (distance(at, hill.center, town.lookout) < p.spread + 1 ||
-            distance(at, hill.center, access) < p.spread + 1)
+        if (distance_squared(at, hill.center, town.lookout) < squared(p.spread + 1) ||
+            distance_squared(at, hill.center, access) < squared(p.spread + 1))
             return false;
         for (auto i : bin.neighbors) {
             const auto& other = result.plants[i];
             float gap = (other.spread + p.spread) * .49f;
             if (p.tree() && other.tree()) gap = std::max(1.65f, (p.spread + other.spread) * .62f);
             if (!p.tree() && other.tree()) gap = other.radius() + p.spread * .58f;
-            if (Vector2Distance(at, other.base) < gap) return false;
+            if (Vector2DistanceSqr(at, other.base) < squared(gap)) return false;
         }
         p.ground = field.ground(at.x, at.y);
         if (!frames(p)) return false;
@@ -311,7 +313,17 @@ struct Planner {
                 q.y > pad->rear(q.x) - .4f - 1.3f * r || std::abs(p.ground - pad->level) > .001f ||
                 (p.tree() && q.y < 1.10f))
                 return false;
-        } else if (p.tree()) {
+        }
+        for (const auto& c : bin.roads) {
+            const float d = distance_squared(at, c.a, c.b);
+            const float margin = c.kind == roads::Class::stair ? .72f : .29f;
+            if (d < squared(c.half + r + margin) ||
+                (d < squared(c.half + p.spread + .12f) &&
+                 (!p.tree() || p.height < 8.5f || !streets::pedestrian(c.kind))))
+                return false;
+        }
+        if (!room(p, bin, owner) || !equipment(p, bin)) return false;
+        if (!pad && p.tree()) {
             for (float x : {-r, 0.f, r})
                 for (float z : {-r, 0.f, r}) {
                     const auto sample = field.sample(at.x + x, at.y + z);
@@ -320,14 +332,6 @@ struct Planner {
                         return false;
                 }
         }
-        for (auto c : bin.roads) {
-            const float gap = distance(at, c.a, c.b) - c.half;
-            const float margin = c.kind == roads::Class::stair ? .72f : .29f;
-            if (gap < r + margin ||
-                (gap < p.spread + .12f && (!p.tree() || p.height < 8.5f || !streets::pedestrian(c.kind))))
-                return false;
-        }
-        if (!room(p, bin, owner) || !equipment(p, bin)) return false;
         const auto id = result.plants.size();
         result.plants.push_back(p);
         if (p.kind != Kind::herb)
@@ -475,10 +479,11 @@ struct Planner {
                                                   variation(seed + 733 + pass, cell)} *
                                               stride;
                     label += 16;
-                    if (!g.contains(p.x, p.y)) continue;
+                    const auto x_cell = static_cast<int>(p.x + g.half_x());
+                    const auto z_cell = static_cast<int>(p.y + g.half_z());
+                    if (!g.contains(p.x, p.y) || x_cell >= g.nx || z_cell >= g.nz) continue;
                     const auto sample = field.sample(p.x, p.y);
-                    const auto& land =
-                        plan.map.at(static_cast<int>(p.x + g.half_x()), static_cast<int>(p.y + g.half_z()));
+                    const auto& land = plan.map.at(x_cell, z_cell);
                     const bool remote = land.kind == parcels::Land::remote;
                     const float patch = terrain::noise(seed + 728, p.x * .026f, p.y * .026f);
                     const float small = terrain::noise(seed + 729, p.x * .084f, p.y * .084f);
