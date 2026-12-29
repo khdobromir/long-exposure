@@ -69,7 +69,7 @@ void Gallery::draw() const {
     constexpr Color paper{231, 236, 228, 255}, soft{159, 180, 184, 255};
     DrawText("PHOTOGRAPHS", 24, 15, 23, paper);
     if (paths_.empty() || !IsTextureValid(texture_)) {
-        const char* message = paths_.empty() ? "No photographs saved yet. F opens the camera." :
+        const char* message = paths_.empty() ? "No photographs yet. U Return, then F Camera." :
                                                "This photograph could not be opened.";
         DrawText(message, std::max(16, (w - MeasureText(message, 22)) / 2), h / 2, 22, soft);
     } else {

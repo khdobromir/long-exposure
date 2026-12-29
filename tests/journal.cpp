@@ -28,7 +28,7 @@ int main() {
         std::ofstream out(file);
         out << "LE-JOURNAL-1 42 0 2\n"; // a photo without the corresponding discovered spot
     }
-    if (restored.load(file) || restored.visited() != 2) return 6;
+    if (restored.load(file) || restored.visited() != 2 || restored.save(file)) return 6;
     std::filesystem::remove(file);
     std::puts("Journal visitation, photograph and persistence invariants passed");
 }

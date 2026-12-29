@@ -90,6 +90,12 @@ bool Notebook::save(const std::filesystem::path& file) const {
     if (file.empty()) return false;
     std::filesystem::create_directories(file.parent_path(), ec);
     if (ec) return false;
+    const bool present = std::filesystem::exists(file, ec);
+    if (ec) return false;
+    if (present) {
+        auto validation = *this;
+        if (!validation.load(file)) return false; // preserve corrupt/future data
+    }
     const auto temporary = file.string() + ".tmp";
     unsigned visits{}, photos{};
     for (std::size_t i = 0; i < count; ++i) {

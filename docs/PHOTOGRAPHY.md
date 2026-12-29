@@ -7,6 +7,7 @@ Enter the viewfinder with **F**. You can still move or fly, choose a viewpoint a
 - **Space:** expose while composing. The observer remains at the exact starting pose while water, weather, the moving city and solar clock continue. Diagnostic geometry and transitions must be turned off.
 - **Backspace:** cancel an exposure or leave its review for the viewfinder. **Space** in review also returns to the viewfinder. **F** leaves the camera completely.
 - **Enter** in review: save the completed photograph once. The result is presented without compositional guides; it remains visible until returning to the viewfinder. The on-screen notebook records the location only after successful export.
+- **U** outside camera mode: open or close the local photograph gallery. Left / Right browses the most recent saved photographs. The view uploads only the selected photograph, not the whole album.
 
 ## What the camera actually measures
 
