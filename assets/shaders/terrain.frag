@@ -104,7 +104,7 @@ vec3 streets(vec3 ground, float sun) {
         surface = mix(surface, ivory, lane * dash * 0.85);
     if (tram) {
         float lateral = 8.0 - bands.x;
-        float rail = abs(lateral - 1.62) - 0.72;
+        float rail = abs(lateral - @TRACK_OFFSET@) - @RAIL_OFFSET@;
         surface = mix(surface, vec3(0.46, 0.49, 0.50), 1.0 - smoothstep(2.83, 2.91, lateral));
         surface = mix(surface, ivory, stripe(lateral - 2.92, 0.066, pixel));
         surface = mix(surface, vec3(0.14, 0.18, 0.22), stripe(rail, 0.094, pixel));
@@ -315,7 +315,7 @@ void main() {
             float turn = smoothstep(188.0,290.0,run);
             float lateral = abs(position.z+172.0-turn*40.0);
             float inset = 8.0 - length(vec2(lateral,max(0.0,run-296.0)));
-            float rail = abs(lateral-1.62)-0.72;
+            float rail = abs(lateral - @TRACK_OFFSET@) - @RAIL_OFFSET@;
             float pixel = max(0.01,fwidth(lateral));
             vec3 pavement = mix(vec3(0.59,0.61,0.61),vec3(0.29,0.33,0.37),
                                 smoothstep(2.0-pixel*0.5,2.0+pixel*0.5,inset));

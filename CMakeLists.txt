@@ -60,7 +60,7 @@ endfunction()
 add_library(geography STATIC src/terrain.cpp src/coast.cpp src/region.cpp src/terrain_mesh.cpp
     src/routing.cpp src/road_geometry.cpp src/roads.cpp src/road_surface.cpp src/streets.cpp src/stairs.cpp
     src/land.cpp src/parcels.cpp src/terraces.cpp src/parcel_mesh.cpp src/buildings.cpp src/building_mesh.cpp
-    src/facades.cpp src/boundaries.cpp)
+    src/facades.cpp src/boundaries.cpp src/infrastructure.cpp src/utility_mesh.cpp)
 le_defaults(geography)
 target_link_libraries(geography PUBLIC raylib)
 set(scene_sources src/scene.cpp src/exploration.cpp src/district.cpp)
@@ -68,7 +68,7 @@ le_executable(long-exposure src/main.cpp ${scene_sources})
 target_link_libraries(long-exposure PRIVATE geography)
 
 # Ninja reruns configuration when a shader changes, even without relinking.
-foreach(shader IN ITEMS reference.vert reference.frag district.frag terrain.vert water.frag sky.vert sky.frag)
+foreach(shader IN ITEMS reference.vert reference.frag district.frag terrain.vert water.frag sky.vert sky.frag wire.vert wire.frag)
     configure_file(assets/shaders/${shader} assets/shaders/${shader} COPYONLY)
 endforeach()
 
@@ -86,6 +86,13 @@ foreach(entry IN LISTS finishes)
 endforeach()
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS assets/shaders/masonry.glsl)
 file(READ assets/shaders/masonry.glsl MASONRY)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS src/roads.hpp)
+file(STRINGS src/roads.hpp track REGEX "^constexpr float track_offset")
+if(NOT track MATCHES "track_offset = ([.0-9]+)f, rail_offset = ([.0-9]+)f")
+    message(FATAL_ERROR "Missing track dimensions")
+endif()
+set(TRACK_OFFSET "${CMAKE_MATCH_1}")
+set(RAIL_OFFSET "${CMAKE_MATCH_2}")
 configure_file(assets/shaders/terrain.frag assets/shaders/terrain.frag @ONLY)
 configure_file(assets/shaders/architecture.frag assets/shaders/architecture.frag @ONLY)
 
@@ -141,7 +148,9 @@ if(BUILD_TESTING)
         set_tests_properties(render render-parcels render-buildings render-coast PROPERTIES
             WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/tests")
         if(LE_SANITIZERS)
-            set_tests_properties(render render-parcels render-buildings render-coast PROPERTIES TIMEOUT 60)
+            set_tests_properties(render render-parcels PROPERTIES TIMEOUT 60)
+            # Repeated full district builds can take a minute under ASan and UBSan.
+            set_tests_properties(render-buildings render-coast PROPERTIES TIMEOUT 90)
         else()
             set_tests_properties(render render-parcels render-buildings render-coast PROPERTIES TIMEOUT 20)
         endif()

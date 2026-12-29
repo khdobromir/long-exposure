@@ -93,6 +93,7 @@ bool report(terrain::Seed seed) {
     const auto& layout = *field.architecture();
     const auto& plan = *field.development();
     auto boundaries = buildings::build_boundaries(layout);
+    auto utilities = buildings::build_utilities(layout, plan);
     buildings::shade_pads(meshes.mask, plan, layout);
     std::vector<buildings::Batch> architecture, massing;
     for (Id i = 0; i < plan.sites.size(); i++) {
@@ -119,7 +120,7 @@ bool report(terrain::Seed seed) {
              built.triangles(s, b)});
     }
     const auto occupied = shells.size();
-    append_boundaries(shells, boundaries, meshes);
+    append_boundaries(shells, boundaries, meshes, utilities, layout.utilities);
     const auto lookout = region.lookout;
     const auto center = terrain::coast.terraces.front().center;
     const auto delta = lookout - center;

@@ -56,7 +56,8 @@ struct Shell {
 
 // Keep the openings between rails. Only the indexed faces occlude a photograph.
 inline void append_boundaries(std::vector<Shell>& shells, const std::vector<buildings::Batch>& boundaries,
-                              const parcels::Meshes& meshes) {
+                              const parcels::Meshes& meshes, const buildings::StreetMeshes& utilities,
+                              const infrastructure::Network& network) {
     auto add = [&](const terrain::Section& mesh, std::span<const float> material) {
         const auto vertex = [&](Id i) {
             const Id k = mesh.indices[i] * 3;
@@ -79,6 +80,38 @@ inline void append_boundaries(std::vector<Shell>& shells, const std::vector<buil
     };
     for (const auto& batch : boundaries) add(batch.surface, {});
     for (const auto& batch : meshes.terraces) add(batch.surface, batch.material);
+    for (const auto& batch : utilities.hardware) add(batch.surface, {});
+    // Measure physical diameter, independent of pixel coverage and the observer's FOV.
+    for (const auto& wire : network.spans) {
+        const Vector3 r{wire.radius, wire.radius, wire.radius};
+        auto& shell = shells.emplace_back();
+        shell.bounds = {wire.a - r, wire.a + r};
+        shell.triangles.reserve(static_cast<Id>(wire.segments) * 16);
+        const auto side = Vector3Normalize(Vector3CrossProduct(wire.b - wire.a, {0, 1, 0}));
+        std::array<Vector3, 8> last{};
+        for (int i = 0; i <= wire.segments; ++i) {
+            const float t = static_cast<float>(i) / static_cast<float>(wire.segments);
+            const auto v = wire.point(t);
+            shell.bounds.min = Vector3Min(shell.bounds.min, v - r);
+            shell.bounds.max = Vector3Max(shell.bounds.max, v + r);
+            auto tangent = wire.b - wire.a;
+            tangent.y -= 4 * wire.sag * (1 - 2 * t);
+            const auto up = Vector3Normalize(Vector3CrossProduct(side, tangent));
+            std::array<Vector3, 8> ring{};
+            for (Id j = 0; j < ring.size(); ++j) {
+                const float a = static_cast<float>(j) * PI / 4;
+                ring[j] = v + (side * std::cos(a) + up * std::sin(a)) * wire.radius;
+            }
+            if (i > 0) {
+                for (Id j = 0; j < ring.size(); ++j) {
+                    const auto k = (j + 1) % ring.size();
+                    shell.triangles.push_back({last[j], ring[j], ring[k], false});
+                    shell.triangles.push_back({last[j], ring[k], last[k], false});
+                }
+            }
+            last = ring;
+        }
+    }
 }
 
 struct BuildingAudit {

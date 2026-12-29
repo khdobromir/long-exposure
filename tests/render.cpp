@@ -175,6 +175,28 @@ bool check_parcels() {
 bool check_buildings() {
     TerrainScene scene(Scene::buildings);
     if (!scene.rebuild(42) || !scene.field().architecture()) return false;
+    // Look up through the middle of a tram span, away from the hangers.
+    auto overhead = [&] {
+        BeginDrawing();
+        scene.draw({{12, 3.65f, -172 + roads::track_offset}, 0, 89.99f, 35}, {});
+        auto frame = LoadImageFromScreen();
+        EndDrawing();
+        if (!IsImageValid(frame)) return -1;
+        int darkest = 255;
+        for (int dy = -3; dy <= 3; ++dy)
+            darkest = std::min(darkest, int(GetImageColor(frame, frame.width / 2, frame.height / 2 + dy).b));
+        UnloadImage(frame);
+        return darkest;
+    };
+    const int contact = overhead();
+    scene.toggle_detail();
+    if (overhead() != contact) return false;
+    scene.toggle_detail();
+    scene.toggle_buildings();
+    const int sky = overhead();
+    scene.toggle_buildings();
+    std::printf("Contact wire and sky: %d %d\n", contact, sky);
+    if (contact < 0 || sky - contact < 40) return false;
     const auto& lots = scene.field().architecture()->lots;
     const auto& sites = scene.field().development()->sites;
     const auto i =

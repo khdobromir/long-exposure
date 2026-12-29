@@ -329,13 +329,15 @@ struct Port {
     }
 };
 
+} // namespace
+
 // Walkable rays out of the protected terrace. Avoid every site along the
 // approach and rank clear ground by sampled openings across the channel.
-Vector2 viewpoint(const terrain::Field& field) {
+Vector2 viewpoint(const terrain::Field& field, const buildings::Layout* layout) {
     const auto& terrace = terrain::coast.terraces.front();
     const auto* plan = field.development();
     auto best = terrace.center - Vector2{0, terrace.radius};
-    if (!field.architecture()) return best;
+    if (!layout) return best;
     int score = -1;
     for (float drop : {12.f, 17.f, 21.f})
         for (float offset : {0.f, 8.f, -8.f, 12.f}) {
@@ -363,7 +365,7 @@ Vector2 viewpoint(const terrain::Field& field) {
                     float top = field.ground(p.x, p.y);
                     if (auto s = plan->platform(p)) {
                         const auto& b =
-                            field.architecture()->lots[static_cast<std::size_t>(s - plan->sites.data())];
+                            layout->lots[static_cast<std::size_t>(s - plan->sites.data())];
                         if (!b.view_gap) top = std::max(top, s->level + b.height());
                     }
                     if (top > eye * (1 - t)) {
@@ -409,9 +411,8 @@ Vector2 approaches(const parcels::Plan* plan) {
     }
     return result;
 }
-} // namespace
 
-Region generate(const terrain::Field& district, Seed seed) {
+Region generate(const terrain::Field& district, terrain::Seed seed) {
     const auto g = district.grid();
     if (g.nx != 400 || g.nz != 400 || g.spacing != 1)
         throw std::invalid_argument("Coast needs the district grid");
@@ -422,8 +423,10 @@ Region generate(const terrain::Field& district, Seed seed) {
     region.land.push_back(ring(relief, 1500, 3300, 15, 30));
     region.land.push_back(ring(relief, 3300, 6600, 30, 60));
     region.water = sea_surface(relief);
-    region.lookout = viewpoint(district);
-    region.approaches = approaches(district.development());
+    region.lookout =
+        district.architecture() ? district.architecture()->lookout : viewpoint(district, nullptr);
+    region.approaches =
+        district.architecture() ? district.architecture()->approaches : approaches(district.development());
     Port port{region.port, seed};
     port.waterfront();
     port.settlement();

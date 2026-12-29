@@ -328,6 +328,7 @@ Layout compose(const terrain::Field& field, const streets::District& district, t
     for (Id i = 0; i < sites.size(); ++i)
         surroundings(result.lots[i], sites[i], *field.development(), result);
     enclose(result, field, district, seed);
+    connect_streets(result, field, district, seed);
     return result;
 }
 } // namespace buildings

@@ -6,6 +6,8 @@ namespace roads {
 using Id = std::size_t;
 constexpr Id missing = std::numeric_limits<Id>::max();
 
+constexpr float track_offset = 1.62f, rail_offset = .72f;
+
 struct Point {
     Vector2 xz;
     float height;

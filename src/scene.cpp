@@ -132,6 +132,12 @@ TerrainScene::TerrainScene(Scene scene) : material_(LoadMaterialDefault()), scen
         if (!IsShaderValid(shader) || shader.id == rlGetShaderIdDefault()) return;
         building_eye_ = GetShaderLocation(shader, "eye");
         building_coast_ = GetShaderLocation(shader, "coastal");
+        wire_ = LoadMaterialDefault();
+        wire_.shader = load_shader("wire.frag", "wire.vert");
+        if (!IsShaderValid(wire_.shader) || wire_.shader.id == rlGetShaderIdDefault()) return;
+        wire_eye_ = GetShaderLocation(wire_.shader, "eye");
+        wire_coast_ = GetShaderLocation(wire_.shader, "coastal");
+        viewport_ = GetShaderLocation(wire_.shader, "viewport");
     }
     if (scene_ != Scene::coast) return;
     sea_ = LoadMaterialDefault();
@@ -148,6 +154,7 @@ TerrainScene::TerrainScene(Scene scene) : material_(LoadMaterialDefault()), scen
 }
 
 TerrainScene::~TerrainScene() {
+    if (wire_.maps) UnloadMaterial(wire_);
     if (architecture_.maps) UnloadMaterial(architecture_);
     if (sea_.maps) UnloadMaterial(sea_);
     if (sky_.id) UnloadShader(sky_);
@@ -271,7 +278,9 @@ Observer TerrainScene::spawn() const {
 bool TerrainScene::rebuild(terrain::Seed seed) try {
     if (eye_ < 0 || mode_ < 0 || contours_ < 0 || range_ < 0 || road_mode_ < 0 || parcel_mode_ < 0)
         return false;
-    if (built_scene() && (building_eye_ < 0 || building_coast_ < 0)) return false;
+    if (built_scene() &&
+        (building_eye_ < 0 || building_coast_ < 0 || wire_eye_ < 0 || wire_coast_ < 0 || viewport_ < 0))
+        return false;
     if (scene_ == Scene::coast && (coastal_ < 0 || crossings_ < 0 || sea_eye_ < 0 || time_ < 0 ||
                                    sky_forward_ < 0 || sky_right_ < 0 || sky_up_ < 0))
         return false;
@@ -309,6 +318,7 @@ bool TerrainScene::rebuild(terrain::Seed seed) try {
     std::vector<roads::RoadMesh> road_data;
     terrain::Section stair_data;
     parcels::Meshes development;
+    buildings::StreetMeshes utilities;
     std::vector<buildings::Batch> architecture, volumes, boundaries;
     if (surface) {
         const double built = GetTime();
@@ -324,6 +334,7 @@ bool TerrainScene::rebuild(terrain::Seed seed) try {
                 field.build(*local, seed);
                 buildings::shade_pads(development.mask, *field.development(), *field.architecture());
                 boundaries = buildings::build_boundaries(*field.architecture());
+                utilities = buildings::build_utilities(*field.architecture(), *field.development());
                 const auto& lots = field.architecture()->lots;
                 for (roads::Id i = 0; i < lots.size(); i++) {
                     const auto& site = field.development()->sites[i];
@@ -349,8 +360,8 @@ bool TerrainScene::rebuild(terrain::Seed seed) try {
         water(region.land.empty() ? 0 : 1);
     std::vector<Part> parts(data.size()), streets(road_data.size()),
         steps(stair_data.indices.empty() ? 0 : 1), comparison, sites(development.terraces.size()),
-        fences(boundaries.size()), proxies(development.proxies.size()), buildings(architecture.size()),
-        massing(volumes.size());
+        hardware(utilities.hardware.size()), wires(utilities.wires.size()), fences(boundaries.size()),
+        proxies(development.proxies.size()), buildings(architecture.size()), massing(volumes.size());
     int triangles = 0, road_triangles = 0;
     const double upload = GetTime();
     for (std::size_t i = 0; i < parts.size(); ++i) {
@@ -382,6 +393,8 @@ bool TerrainScene::rebuild(terrain::Seed seed) try {
     };
     int boundary_triangles = 0;
     if (!upload_buildings(boundaries, fences, boundary_triangles) ||
+        !upload_buildings(utilities.hardware, hardware, boundary_triangles) ||
+        !upload_buildings(utilities.wires, wires, boundary_triangles) ||
         !upload_batches(development.terraces, sites, triangles) ||
         !upload_batches(development.proxies, proxies, proxy_triangles) ||
         !upload_buildings(architecture, buildings, building_triangles) ||
@@ -425,6 +438,8 @@ bool TerrainScene::rebuild(terrain::Seed seed) try {
     buildings_.swap(buildings);
     massing_.swap(massing);
     boundaries_.swap(fences);
+    hardware_.swap(hardware);
+    wires_.swap(wires);
     massing_triangles_ = massing_triangles + boundary_triangles;
     building_triangles_ = building_triangles + boundary_triangles;
     proxy_triangles_ = proxy_triangles;
@@ -701,6 +716,7 @@ void TerrainScene::draw(const View& view, TerrainDisplay display) const {
                 SetShaderValue(architecture_.shader, building_eye_, &view.position, SHADER_UNIFORM_VEC3);
                 SetShaderValue(architecture_.shader, building_coast_, &coast, SHADER_UNIFORM_INT);
                 for (auto& part : boundaries_) DrawMesh(part.mesh, architecture_, MatrixIdentity());
+                for (auto& part : hardware_) DrawMesh(part.mesh, architecture_, MatrixIdentity());
                 for (auto& part : detailed_ ? buildings_ : massing_)
                     DrawMesh(part.mesh, architecture_, MatrixIdentity());
             }
@@ -719,6 +735,21 @@ void TerrainScene::draw(const View& view, TerrainDisplay display) const {
         SetShaderValue(sea_.shader, sea_eye_, &view.position, SHADER_UNIFORM_VEC3);
         SetShaderValue(sea_.shader, time_, &display.water_seconds, SHADER_UNIFORM_FLOAT);
         DrawMesh(water_.front().mesh, sea_, MatrixIdentity());
+    }
+    // Coverage blends over the complete opaque scene, including the distant shore.
+    if (field().architecture()) {
+        const float h = static_cast<float>(std::max(1, GetRenderHeight()));
+        const Vector3 viewport{static_cast<float>(std::max(1, GetRenderWidth())), h,
+                               .5f * h / std::tan(view.fov * .5f * DEG2RAD)};
+        SetShaderValue(wire_.shader, viewport_, &viewport, SHADER_UNIFORM_VEC3);
+        SetShaderValue(wire_.shader, wire_eye_, &view.position, SHADER_UNIFORM_VEC3);
+        SetShaderValue(wire_.shader, wire_coast_, &coast, SHADER_UNIFORM_INT);
+        rlDrawRenderBatchActive();
+        rlDisableBackfaceCulling();
+        rlDisableDepthMask();
+        for (auto& part : wires_) DrawMesh(part.mesh, wire_, MatrixIdentity());
+        rlEnableDepthMask();
+        rlEnableBackfaceCulling();
     }
     if (display.features) draw_features(field());
     if (network_ && !comparing_) draw_paths(*network_, field(), view, display.road);

@@ -18,5 +18,7 @@ struct Builder {
 };
 
 void enclose(Layout& layout, const terrain::Field& field, const streets::District& district, terrain::Seed seed);
+void connect_streets(Layout& layout, const terrain::Field& field, const streets::District& district,
+                     terrain::Seed seed);
 void facades(const Builder& builder);
 } // namespace buildings

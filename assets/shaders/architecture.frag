@@ -95,7 +95,19 @@ void main() {
     float sun=max(dot(n,normalize(vec3(-.88,.82,-.37))),0.0);
     vec3 ambient=vec3(.48,.55,.66)+n.y*.14+n.z*.054;
     vec3 light=ambient+sun*vec3(.73,.62,.48);
-    if(kind==massing) {
+    if(kind==reflector) {
+        vec3 ray=reflect(-v,n);
+        float horizon=smoothstep(-.03,.03,ray.y+.09);
+        float verge=smoothstep(.03,.07,abs(ray.x*.37+ray.z*.28)+ray.y*.47);
+        vec3 reflected=mix(vec3(.30,.34,.36),vec3(.69,.85,.94),horizon);
+        reflected=mix(reflected,vec3(.21,.30,.34),verge*(1.-smoothstep(.09,.15,ray.y))*.81);
+        reflected+=.18*smoothstep(.86,1.0,dot(ray,normalize(vec3(-.6,.5,-.4))));
+        finalColor=vec4(air(reflected),1);
+        return;
+    } else if(kind==sleeve) {
+        float stripe=repeatLine(paint.x*6.0,.22)*step(.063,paint.y)*step(paint.y,.937);
+        base=mix(base,vec3(.94,.69,.18),stripe);
+    } else if(kind==massing) {
         base*=.74+.26*smoothstep(0,.48,paint.y);
     } else if(kind==soffit) {
         base*=.87-.22*repeatLine(position.x/.23,.04)-.16*repeatLine(position.z/.23,.04);

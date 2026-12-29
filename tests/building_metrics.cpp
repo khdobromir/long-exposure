@@ -117,6 +117,7 @@ bool report(terrain::Seed seed) {
     const auto& layout = *field.architecture();
     const auto& plan = *field.development();
     auto boundaries = buildings::build_boundaries(layout);
+    auto utilities = buildings::build_utilities(layout, plan);
     buildings::shade_pads(meshes.mask, plan, layout);
     std::vector<buildings::Batch> batches, massing;
     for (Id i = 0; i < plan.sites.size(); i++) {
@@ -153,13 +154,19 @@ bool report(terrain::Seed seed) {
         frontage += b.base.width();
         if (d.graph.edges[s.edge].kind == roads::Class::tram) tram += b.base.width();
     }
-    append_boundaries(shells, boundaries, meshes);
+    append_boundaries(shells, boundaries, meshes, utilities, layout.utilities);
+    for (auto& batch : utilities.hardware) batches.push_back(std::move(batch));
+    for (auto& batch : utilities.wires) batches.push_back(std::move(batch));
     const auto parts = batches.size() + boundaries.size();
     for (auto& batch : boundaries) batches.push_back(std::move(batch));
     Id bytes = sizeof(layout) + layout.lots.capacity() * sizeof(Building) +
                layout.boundaries.capacity() * sizeof(buildings::Boundary) +
                layout.bins.capacity() * sizeof(std::vector<Id>);
     for (const auto& bin : layout.bins) bytes += bin.capacity() * sizeof(Id);
+    bytes += layout.utilities.supports.capacity() * sizeof(infrastructure::Support) +
+             layout.utilities.spans.capacity() * sizeof(infrastructure::Span) +
+             layout.utilities.bins.capacity() * sizeof(std::vector<Id>);
+    for (const auto& bin : layout.utilities.bins) bytes += bin.capacity() * sizeof(Id);
     if (heights.empty() || avenue == 0 || d.stairs.empty()) return false;
     std::ranges::sort(heights);
     Id vertices = 0, triangles = 0;

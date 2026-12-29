@@ -1,6 +1,7 @@
 #pragma once
 
 #include "parcel_mesh.hpp"
+#include "infrastructure.hpp"
 
 namespace buildings {
 enum class Family { old_house, detached, hillside, shop, commercial, apartment };
@@ -100,6 +101,8 @@ struct Layout {
     std::vector<Building> lots; // Same order as Plan::sites, including open sites.
     std::vector<Boundary> boundaries;
     std::vector<std::vector<roads::Id>> bins;
+    Vector2 lookout{}, approaches{};
+    infrastructure::Network utilities;
     int gaps{}, rim_openings{};
 
     std::span<const roads::Id> near(const parcels::Plan& plan, Vector2 p) const {
@@ -115,6 +118,8 @@ struct Batch {
     std::vector<Color> colors;
     std::vector<float> uv;
 };
+struct StreetMeshes { std::vector<Batch> hardware, wires; };
+StreetMeshes build_utilities(const Layout& town, const parcels::Plan& plan);
 std::vector<Batch> build_boundaries(const Layout& layout);
 void append(std::vector<Batch>& batches, const parcels::Site& site, const Building& building,
             bool detailed = true);

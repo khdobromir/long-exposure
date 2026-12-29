@@ -83,6 +83,23 @@ bool repel(Vector2& p, const parcels::Site& site, buildings::Rect rect) {
 bool boundaries(const parcels::Plan& plan, const buildings::Layout& layout, Vector2& pos,
                 float* altitude = nullptr, bool lift = false) {
     bool changed = false;
+    if (plan.map.grid.contains(pos.x, pos.y)) {
+        const auto& network = layout.utilities;
+        for (auto id : network.bins[static_cast<roads::Id>(plan.bin(pos))]) {
+            const auto& support = network.supports[id];
+            const float distance = Vector2Distance(pos, support.base);
+            const float reach = support.radius + tuning::radius;
+            if (distance >= reach - .00001f) continue;
+            if (altitude) {
+                const float top = support.ground + support.height + tuning::radius;
+                if (lift) *altitude = std::max(*altitude, top);
+                if (*altitude >= top - .00002f) continue;
+            }
+            const auto normal = distance > .00001f ? (pos - support.base) / distance : support.facing;
+            pos += normal * (reach - distance);
+            changed = true;
+        }
+    }
     for (auto id : layout.near(plan, pos)) {
         const auto& w = layout.boundaries[id];
         const float length = Vector2Distance(w.a, w.b);

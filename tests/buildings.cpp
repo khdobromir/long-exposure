@@ -7,7 +7,8 @@ namespace {
 using buildings::Finish;
 static_assert(sizeof(Finish) == 1 && static_cast<int>(Finish::wall) == 2 &&
               static_cast<int>(Finish::glass) == 9 && static_cast<int>(Finish::lattice) == 12 &&
-              static_cast<int>(Finish::banner) == 32 && static_cast<int>(Finish::masonry) == 33);
+              static_cast<int>(Finish::banner) == 32 && static_cast<int>(Finish::masonry) == 33 &&
+              static_cast<int>(Finish::reflector) == 37 && static_cast<int>(Finish::sleeve) == 38);
 
 void check(bool valid, const char* message) {
     if (!valid) {
@@ -88,6 +89,113 @@ void stairs(terrain::Field& field, const streets::Stairway& stair) {
     walker.update({}, .1f, true, {}, &field);
     check(!walker.aerial() && Vector2Distance(position(), p) < .001f, "return beside guard");
 }
+
+void utilities(terrain::Field& field, const buildings::Layout& repeat) {
+    using namespace infrastructure;
+    const auto& town = *field.architecture();
+    const auto& net = town.utilities;
+    const auto& posts = net.supports;
+    check(posts == repeat.utilities.supports && net.spans == repeat.utilities.spans &&
+              net.bins == repeat.utilities.bins,
+          "repeat network");
+    const auto& plan = *field.development();
+    std::array<float, 2> last{-200, -200};
+    int services = 0;
+    for (const auto& wire : net.spans) {
+        const auto& a = posts.at(wire.from);
+        check(wire.segments > 0 && wire.sag > 0 && wire.radius > 0 &&
+                  wire.point(.5f).y < (wire.a.y + wire.b.y) / 2,
+              "cable profile");
+        if (wire.line == Line::service) {
+            const auto& s = plan.sites.at(wire.to);
+            const auto& b = town.lots[wire.to];
+            const auto p = s.local({wire.b.x, wire.b.z});
+            check(!b.view_gap && p.x > b.upper.left && p.x < b.upper.right &&
+                      std::abs(p.y - b.upper.front + .26f) < .001f && wire.b.y > s.level + b.first &&
+                      wire.b.y < s.level + b.deck(),
+                  "service bracket on the upper frontage");
+            ++services;
+        } else {
+            const auto& b = posts.at(wire.to);
+            if (wire.line == Line::contact) {
+                auto& end = last[wire.a.z > -172 ? 1u : 0u];
+                check(a.kind == Kind::mast && b.kind == Kind::mast && std::abs(wire.a.x - end) <= (end == -200 ? 1.f : .001f) &&
+                          wire.b.x > wire.a.x && wire.a.z == wire.b.z &&
+                          std::abs(std::abs(wire.a.z + 172) - 1.62f) < .001f && wire.a.x == a.base.x &&
+                          wire.b.x == b.base.x && wire.a.y == a.ground + contact_height &&
+                          wire.b.y == b.ground + contact_height,
+                      "continuous contact over each track");
+                end = wire.b.x;
+            } else {
+                check(Vector2Distance({wire.a.x, wire.a.z}, a.base) < 1.3f &&
+                          Vector2Distance({wire.b.x, wire.b.z}, b.base) < 1.3f,
+                      "span ends on fittings");
+            }
+        }
+        auto start = wire.a;
+        for (int i = 1; i <= wire.segments; ++i) {
+            const auto end = wire.point(static_cast<float>(i) / static_cast<float>(wire.segments));
+            const int steps = static_cast<int>(std::ceil(Vector3Distance(start, end) / .20f));
+            for (int j = 0; j <= steps; ++j) {
+                const auto p = Vector3Lerp(start, end, static_cast<float>(j) / static_cast<float>(steps));
+                check(p.y - field.ground(p.x, p.z) >= (wire.line == Line::contact ? 5.49f : 3.3f),
+                      "clearance along rendered cable segments");
+            }
+            start = end;
+        }
+    }
+    check(services > 0 && std::ranges::min(last) > 198, "connected houses and tram portals");
+    for (Id i = 0; i < posts.size(); ++i) {
+        const auto& s = posts[i];
+        const auto& ids = net.bins[static_cast<Id>(plan.bin(s.base))];
+        check(std::ranges::count(ids, i) == 1 && s.radius > 0 &&
+                  std::abs(field.sample(s.base.x, s.base.y).height - s.ground) < .001f &&
+                  (s.kind != Kind::pole || s.links > 0),
+              "grounded indexed supports");
+        for (Id j = 0; j < i; ++j)
+            check(Vector2Distance(s.base, posts[j].base) >= 2.99f, "distinct supports");
+    }
+
+    const auto post = std::ranges::find(posts, Kind::pole, &Support::kind);
+    check(post != posts.end(), "residential poles");
+    const auto& s = *post;
+    const auto reach = s.radius + tuning::radius;
+    const auto pos = [](const Observer& o) {
+        const auto p = o.view().position;
+        return Vector2{p.x, p.z};
+    };
+    for (float turn : {-30.f, 0.f, 30.f}) {
+        const float yaw = std::atan2(-s.facing.x, s.facing.y) * RAD2DEG + turn;
+        const auto start = s.base + Vector2{-std::sin(yaw * DEG2RAD), std::cos(yaw * DEG2RAD)} * 1.5f;
+        Observer walker(field, {{start.x, 0, start.y}, yaw});
+        for (int i = 0; i < 5; ++i)
+            walker.update({.forward = true, .fast = true}, .1f, true, {}, &field);
+        check(std::abs(Vector2Distance(pos(walker), s.base) - reach) < .002f, "pole collision");
+        const auto contact = pos(walker);
+        walker.update({.toggle = true}, .1f, true, {}, &field);
+        walker.update({.forward = true}, .05f, true, {}, &field);
+        check(Vector2Distance(contact, pos(walker)) < .003f, "low flight pole collision");
+        walker.update({.toggle = true}, .1f, true, {}, &field);
+        for (int i = 0; i < 4; i++)
+            walker.update({}, .1f, true, {}, &field);
+        check(!walker.aerial() && Vector2Distance(contact, pos(walker)) < .001f, "return at pole");
+        for (int i = 0; i < 6; ++i)
+            walker.update({.forward = true, .right = true}, .1f, true, {}, &field);
+        check(Vector2Distance(contact, pos(walker)) > .55f &&
+                  Vector2Distance(pos(walker), s.base) >= reach - .001f,
+              "slide past round pole");
+    }
+    field.show_buildings(false);
+    Observer camera(field, {{s.base.x, 0, s.base.y}});
+    camera.update({.toggle = true}, 0, true, {}, &field);
+    field.show_buildings(true);
+    camera.resettle(field);
+    check(camera.view().position.y >= s.ground + s.height + tuning::radius - .001f, "restore occupied pole");
+    camera.update({.toggle = true}, .1f, true, {}, &field);
+    for (int i = 0; i < 4; i++)
+        camera.update({}, .1f, true, {}, &field);
+    check(!camera.aerial() && Vector2Distance(pos(camera), s.base) >= reach - .001f, "recover saved pose");
+}
 } // namespace
 
 int main() {
@@ -104,6 +212,7 @@ int main() {
     check(layout.lots.size() == sites.size() && layout.lots.size() == repeat.lots.size() &&
               sites.size() == 273 && layout.gaps == 5,
           "building count");
+    utilities(field, repeat);
     survey::BuildingAudit audit;
     bool moved = false, lifted = false;
     std::array<int, 4> roofs{};

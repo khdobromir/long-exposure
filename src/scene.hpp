@@ -112,13 +112,15 @@ public:
     [[nodiscard]] bool compare();
     [[nodiscard]] Observer spawn() const;
     [[nodiscard]] int sections() const {
-        return static_cast<int>(
-            comparing_ ? comparison_.size()
-                       : (field().coastal() ? landscape_.size() + water_.size() : 0) + meshes_.size() +
-                             streets_.size() + steps_.size() + sites_.size() +
-                             (preview()                ? proxies_.size()
-                              : field().architecture() ? boundaries_.size() + (detailed_ ? buildings_ : massing_).size()
-                                                       : 0));
+        return static_cast<int>(comparing_
+                                    ? comparison_.size()
+                                    : (field().coastal() ? landscape_.size() + water_.size() : 0) +
+                                          meshes_.size() + streets_.size() + steps_.size() + sites_.size() +
+                                          (preview() ? proxies_.size()
+                                           : field().architecture()
+                                               ? boundaries_.size() + hardware_.size() + wires_.size() +
+                                                     (detailed_ ? buildings_ : massing_).size()
+                                               : 0));
     }
     [[nodiscard]] int triangles() const {
         return comparing_
@@ -149,6 +151,9 @@ private:
     bool detailed_{true};
     int building_eye_{-1}, building_coast_{-1}, massing_triangles_{};
     std::vector<Part> massing_, boundaries_;
+    Material wire_{};
+    int wire_eye_{-1}, wire_coast_{-1}, viewport_{-1};
+    std::vector<Part> hardware_, wires_;
     Material sea_{};
     Shader sky_{};
     int sea_eye_{-1}, time_{-1}, sky_forward_{-1}, sky_right_{-1}, sky_up_{-1};
