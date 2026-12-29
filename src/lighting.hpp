@@ -1,0 +1,25 @@
+#pragma once
+
+#include <raylib.h>
+
+// All directions point from a surface towards its light source (Y up).
+// Sunlight/ambient are linear irradiance factors; sky and fog are display RGB
+// in [0,1] because they describe the colour of the visible atmosphere directly.
+struct Lighting {
+    Vector3 sun_direction{-0.7392f, 0.6107f, -0.2837f};
+    Vector3 sunlight{1.50f, 1.16f, 0.78f};
+    Vector3 ambient{0.25f, 0.34f, 0.49f};
+    Vector3 sky_zenith{0.11f, 0.43f, 0.77f};
+    Vector3 sky_horizon{0.77f, 0.85f, 0.88f};
+    Vector3 fog_color{0.49f, 0.65f, 0.80f};
+    Vector3 foliage_tint{1.0f, 1.0f, 1.0f}; // scene-linear seasonal multiplier
+    float blossom{.75f}; // bloom coverage for the existing flowering species
+    float snow{}; // 0..1 surface cover on upward ground/roof
+    float fog_density{0.00065f}; // metres^-1; local scenes use a bounded distance correction
+    float cloud_cover{0.22f}; // 0..1
+    float cloud_seconds{}; // smooth bounded visual cloud time
+    float wetness{}; // 0 dry, 1 fully wet road and roof
+    float wind{0.38f}; // normalised gust sea ripples / cloud motion
+    float exposure{1.0f}; // positive scene-linear exposure multiplier on illuminated surfaces
+    bool cast_shadows{true}; // optional low-load mode; all materials/ambient/weather remain
+};
