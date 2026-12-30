@@ -28,6 +28,8 @@ The arrow keys select shutter duration (1/1000 s to 8 s) and ISO (50 to 800). Sp
 shutter and holds the camera exactly still while the living scene continues. The exposure is
 a time-weighted accumulation of rendered light, not a filter applied to a single screenshot.
 Review the result, press Enter to save a PNG and JSON sidecar, or Space to compose again.
+One save can run in the background. You can leave the camera, open the gallery or switch
+districts while it finishes. Wait for confirmation before saving another shot.
 U opens the saved photographs; browse with Left/Right and close with U. On Linux they live in
 `$XDG_DATA_HOME/long-exposure/photographs` or `~/.local/share/long-exposure/photographs`.
 The camera uses the actual drawable aspect and size up to 1920×1080.
@@ -37,6 +39,10 @@ J opens the optional field notebook in the coastal scene. Visit the generated lo
 stairs, tram street and waterfront on foot; photographs taken nearby mark observed places.
 The notebook is stored per seed under the same application data directory. It does not
 block walking, flight or photography behind an artificial quest or rating.
+If a checkpoint fails, the game keeps unsaved notes and building ages in memory and retries.
+Up to eight districts can stay in memory, including the current one. At capacity, restore
+write access or return to a retained district. Resolve any save warning before quitting.
+A final failed write is reported on exit and the unsaved changes cannot survive restart.
 
 Watch two tram services, walkers and a channel launch follow independent journeys.
 The [living district](docs/LIFE.md) moves at real simulation speed, independently of the
@@ -181,7 +187,7 @@ One unit is one metre. +Y is up. +X is local east (geographical west) and +Z is 
 
 ## Graphics checks and limitations
 
-Enable the optional GPU test in a graphical session (the option persists in that build tree):
+Enable the optional graphics tests in a graphical session (the option persists in that build tree):
 
 ```sh
 cmake --preset debug -DLE_GRAPHICS_TESTS=ON
@@ -189,7 +195,7 @@ cmake --build --preset debug
 ctest --preset debug -V
 ```
 
-The eleven display-free tests are joined by `render`, `render-parcels`, `render-buildings` and `render-coast`. They use hidden windows, load staged shaders from a different working directory and read real frames for all eight scenes including comparisons, seed changes and diagnostic volumes. Use `-DLE_GRAPHICS_TESTS=OFF` to return to display-free tests. Missing shaders must stop the corresponding scene from starting.
+Run `ctest --preset debug -N` to list the tests in the configured build. The optional graphics checks use hidden windows, staged shaders and actual framebuffer readback. They exercise scene comparisons, regeneration, changing architecture, actor lighting, rain and photographic export. Use `-DLE_GRAPHICS_TESTS=OFF` for display-free tests. Required scene and actor shader failures stop startup. The optional cast-shadow pass can fall back to unshadowed lighting.
 
 For a terrain pass, inspect the plain and both ridges, cycle F2, toggle contours and features, then compare F5 and F6 from the same aerial position. Return with Tab and check 1.65 m above ground. In the road scene, compare the raw and refined bends with F9. Toggle F10 while airborne, then return to the saved walking view. The optional display-free surveys write CSV to stdout and failures to stderr.
 

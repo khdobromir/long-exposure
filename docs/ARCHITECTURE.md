@@ -4,7 +4,7 @@
 
 `src/main.cpp` validates arguments with `src/options.hpp`, opens a noncopyable raylib window, then constructs a `TerrainScene` for `Scene::coast` (default), `Scene::buildings`, `Scene::parcels`, `Scene::streets`, `Scene::roads` or `Scene::terrain`, `CityScene` with `--graybox` or `ReferenceScene` with `--reference`. Only the selected scene needs its shaders. Reverse destruction releases scene resources before closing the context. Window or scene initialization failure returns a nonzero exit status.
 
-The main thread samples keys, relative mouse displacement and wheel input into an `Input` value. The observer never polls devices. `DisableCursor` enters relative mode; resetting the virtual cursor **after** capture aligns GLFW's accumulator with raylib even when Wayland rejects absolute warping. Capture changes and fullscreen switches discard input for the transition frame. Focus loss and F1 release immediately cancel velocity. `EndDrawing` presents, enforces the limit and polls events. Escape and close requests use `WindowShouldClose`.
+The main thread samples keys, relative mouse displacement and wheel input into an `Input` value. The observer never polls devices. After scene construction the window drains pending resize and absolute cursor entry events before the first capture. This keeps the initial XWayland window centre out of the first relative delta. `DisableCursor` enters relative mode. Resetting the virtual cursor **after** capture aligns GLFW's accumulator with raylib even when Wayland rejects absolute warping. Capture changes and fullscreen switches discard input for the transition frame. Focus loss and F1 release immediately cancel velocity. `EndDrawing` presents, enforces the limit and polls events. Escape and close requests use `WindowShouldClose`.
 
 Minimized windows skip drawing and call `PollInputEvents`; the pinned GLFW backend waits there without `FLAG_WINDOW_ALWAYS_RUN`. This depends on the compositor reporting minimization. An unfocused window pauses updates, ignores hotkeys and drops to 10 FPS. Linux disables raylib's partial busy wait.
 
@@ -86,8 +86,8 @@ The reference scene still renders the grid, positive RGB axes, rotating cube, sp
 
 The procedural district remains the authority for movement, contacts and render geometry.
 `climate::System` samples the independent civil hour, selected seasonal day and real weather coordinate.
-Regional weather is deterministic by seed and position. The shader receives a compact spatial grid
-rather than baking global weather into the generated city. [Lighting](LIGHTING.md) describes the
+Regional weather is deterministic by seed and position. Terrain, architecture and actors sample
+a shared weather texture in world coordinates. [Lighting](LIGHTING.md) describes the
 shared material and cached directional-shadow contract.
 
 `life::System` owns its route snapshots and deterministic actor journeys; `Renderer` owns their small
@@ -101,16 +101,25 @@ The [soundscape](SOUND.md) owns an optional audio device, original ambient strea
 Sound and the visual simulation share weather and actor state. A missing backend does not prevent play.
 A fixed-capacity emitter array avoids a per-frame heap allocation.
 
-`photography::Camera` allocates floating-point accumulation targets only for an active exposure and
-holds the observer pose while scene clocks advance. Prepare the shadow cache before entering the
+`photography::Camera` prepares shader programs on viewfinder entry. Compatible floating-point
+targets are reused between shots and released on exit from the camera. The observer remains
+still during exposure while scene clocks advance. Prepare the shadow cache before entering the
 photo FBO to avoid nested raylib texture modes. No HUD or diagnostic labels enter the exposure.
-On completion the camera releases accumulation targets and retains one review texture; an explicit
-save performs one CPU readback. [Photography](PHOTOGRAPHY.md) details the time-weighted integration.
-The gallery lazily loads one saved PNG at a time. The field notebook records generated landmarks per
-seed and is independent of the render and collision systems.
+The main thread owns a single CPU readback until a worker finishes publishing the image and
+sidecar. [Photography](PHOTOGRAPHY.md) details integration and publication. The gallery loads
+one saved PNG at a time.
+
+`Progress` tracks notes and local architecture clocks for the active seed. A failed write keeps
+that district resident through subsequent seed changes. A pending photograph also retains its
+originating district until the result is known. Returning to a retained seed reuses the same
+state. Retry runs after three active seconds and at seed changes. At most eight districts,
+including the current one, can be held. A switch that would evict unfinished work is refused
+before rebuilding terrain. Shutdown waits for export, applies any successful photograph marker,
+then retries all pending writes. A failed final checkpoint produces a log error and a nonzero exit.
+The previous valid files remain in place.
 
 ## Checks
 
 CMake scopes C++26, warnings and optional sanitizers to project targets. The pinned raylib archive includes GLFW; Linux builds both Wayland and X11 by default. Raylib audio is enabled for the optional soundscape; automatic F12 screenshots remain disabled. The photographic camera owns its own explicit export workflow.
 
-`tests/update.cpp` covers the reference update, benchmark policy and rolling statistics. `tests/exploration.cpp` checks movement, limits, collision, transitions and a complete downhill/return route without a window. `tests/terrain.cpp` covers analytic surfaces, seeds, geometry, launch arguments and movement across rebuilds. The routing, roads and road-surface tests check synthetic terrain against Dijkstra, topology, curved approaches, grade correction, partitioning and contact. The street tests exercise direction reversal, repeated graph splits, physical distances, stair geometry, contact and elevated views. `tests/parcels.cpp` covers region topology, deterministic sites, projected geometry, gates, collision and recovery of a saved pose. `tests/buildings.cpp` checks the layout, meshes, door approaches, oriented contact, repeatable utility networks, conductor attachments, clearance along rendered segments, pole sliding and aerial recovery. `tests/coast.cpp` exercises regional continuity, coverage, quay access and camera recovery. `tests/vegetation.cpp` checks stable placement, mesh bounds, survey distance limits, trunk contact and recovery. Separate `vegetation-metrics`, `road-metrics`, `street-metrics`, `parcel-metrics`, `building-metrics` and `coast-metrics` targets survey seeds. The optional `tests/render.cpp` reads the real back buffer before swap for all eight scenes in four CTest groups. It detects missing assets and empty or incorrect output, not full visual correctness. See the [README](../README.md) for builds, manual validation and platform caveats.
+`tests/update.cpp` covers the reference update, benchmark policy and rolling statistics. `tests/exploration.cpp` checks movement, limits, collision, transitions and a complete downhill/return route without a window. `tests/terrain.cpp` covers analytic surfaces, seeds, geometry, launch arguments and movement across rebuilds. The routing, roads and road-surface tests check synthetic terrain against Dijkstra, topology, curved approaches, grade correction, partitioning and contact. The street tests exercise direction reversal, repeated graph splits, physical distances, stair geometry, contact and elevated views. `tests/parcels.cpp` covers region topology, deterministic sites, projected geometry, gates, collision and recovery of a saved pose. `tests/buildings.cpp` checks the layout, meshes, door approaches, oriented contact, repeatable utility networks, conductor attachments, clearance along rendered segments, pole sliding and aerial recovery. `tests/coast.cpp` exercises regional continuity, coverage, quay access and camera recovery. `tests/vegetation.cpp` checks stable placement, mesh bounds, survey distance limits, trunk contact and recovery. Separate `vegetation-metrics`, `road-metrics`, `street-metrics`, `parcel-metrics`, `building-metrics` and `coast-metrics` targets survey seeds. `tests/shelter.cpp` compares indexed precipitation and acoustic queries with a full scan of generated sites. `tests/progress.cpp` exercises failed writes, delayed photograph completion and recovery across seeds. The optional graphics tests read the back buffer across all eight scenes and check transformation uploads, actor lighting and photographed pixels. These tests catch missing assets and incorrect output. Visual judgment still requires inspection. See the [README](../README.md) for builds, manual validation and platform caveats.
