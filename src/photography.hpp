@@ -48,7 +48,7 @@ public:
     // preserving aspect. Compatible targets live until leaving the viewfinder.
     [[nodiscard]] bool start(const View&, std::uint32_t seed, const climate::Sample&,
                              double weather_seconds, bool dynamic_lighting = true);
-    // Called inside BeginDrawing/EndDrawing. No nested shadow rendering or
+    // Called inside BeginDrawing/EndDrawing. Supply scene-linear RGB. No nested shadow rendering or
     // diagnostics/HUD inside the pair; lock the observer to pose() and keep
     // world clocks active while capturing. Calls outside exposing do nothing.
     [[nodiscard]] bool begin_scene();
@@ -65,7 +65,7 @@ private:
     enum class State { inactive, composing, exposing, review };
     State state_{State::inactive};
     int shutter_{default_shutter}, iso_{default_iso};
-    int width_{}, height_{}, head_{};
+    int width_{}, height_{};
     bool inside_scene_{}, saved_{}, dynamic_lighting_{true};
     Exposure exposure_{};
     View pose_{};
@@ -76,9 +76,9 @@ private:
     Image readback_{};
     std::future<std::optional<Saved>> pending_;
     bool saving_review_{};
-    RenderTexture2D scene_{}, buffers_[2]{}, final_{};
+    RenderTexture2D scene_{}, integral_{}, final_{};
     Shader integrate_{}, present_{};
-    int old_location_{-1}, weight_location_{-1}, elapsed_location_{-1}, gain_location_{-1};
+    int weight_location_{-1}, elapsed_location_{-1}, gain_location_{-1};
 
     bool prepare_shaders();
     [[nodiscard]] bool allocate();

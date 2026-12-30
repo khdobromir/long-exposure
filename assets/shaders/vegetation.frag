@@ -38,7 +38,7 @@ void main() {
         float ns=smoothstep(-.40,.95,dot(n,sunDirection));
         vec3 light=ambientLight*(.72+.28*abs(n.y))+sunlight*(ns+.22*transmission*transmission)
                    *solarVisibility(position,n)*cloudAttenuation(climate.x);
-        color=displayRGB(linearRGB(color)*light);
+        color=linearRGB(color)*light;
     } else {
         if (kind==3) {
             vec2 grain = vec2(dot(position.xz,vec2(119,78)),position.y*4.0);

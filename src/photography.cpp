@@ -112,11 +112,10 @@ bool Camera::prepare_shaders() {
         dispose(present_);
         return false;
     }
-    old_location_ = GetShaderLocation(integrate_, "previousLight");
     weight_location_ = GetShaderLocation(integrate_, "sampleWeight");
     elapsed_location_ = GetShaderLocation(present_, "elapsed");
     gain_location_ = GetShaderLocation(present_, "sensorGain");
-    if (old_location_ < 0 || weight_location_ < 0 || elapsed_location_ < 0 || gain_location_ < 0) {
+    if (weight_location_ < 0 || elapsed_location_ < 0 || gain_location_ < 0) {
         dispose(integrate_);
         dispose(present_);
         return false;
@@ -136,17 +135,15 @@ bool Camera::allocate() {
     width_ = width;
     height_ = height;
     // Source is a float color+depth target; integration has no depth and uses
-    // two 32-bit float targets to avoid the rounding drift of 8-bit averaging.
+    // one additive RGBA32F integral to avoid rounding drift and history copies.
     scene_ = LoadRenderTextureEx(width_, height_, PIXELFORMAT_UNCOMPRESSED_R16G16B16A16);
-    buffers_[0] = color_buffer(width_, height_, PIXELFORMAT_UNCOMPRESSED_R32G32B32A32);
-    buffers_[1] = color_buffer(width_, height_, PIXELFORMAT_UNCOMPRESSED_R32G32B32A32);
+    integral_ = color_buffer(width_, height_, PIXELFORMAT_UNCOMPRESSED_R32G32B32A32);
     final_ = color_buffer(width_, height_, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
-    if (!IsRenderTextureValid(scene_) || !rlFramebufferComplete(scene_.id) || !buffers_[0].id ||
-        !buffers_[1].id || !final_.id) return false;
+    if (!IsRenderTextureValid(scene_) || !rlFramebufferComplete(scene_.id) || !integral_.id ||
+        !final_.id) return false;
 #ifdef LE_GL_MARKERS
     markers::texture(scene_.texture.id, "Photo scene");
-    markers::texture(buffers_[0].texture.id, "Light integral A");
-    markers::texture(buffers_[1].texture.id, "Light integral B");
+    markers::texture(integral_.texture.id, "Light integral");
     markers::texture(final_.texture.id, "Review and export");
 #endif
     SetTextureFilter(scene_.texture, TEXTURE_FILTER_POINT);
@@ -161,11 +158,9 @@ void Camera::release() {
         inside_scene_ = false;
     }
     dispose(scene_);
-    dispose(buffers_[0]);
-    dispose(buffers_[1]);
+    dispose(integral_);
     dispose(final_);
     width_ = height_ = 0;
-    head_ = 0;
     saved_ = false;
 }
 
@@ -183,10 +178,9 @@ bool Camera::start(const View& view, std::uint32_t seed, const climate::Sample& 
         return false;
     }
     // Clear just the initial integral. The other targets are fully overwritten.
-    BeginTextureMode(buffers_[0]);
+    BeginTextureMode(integral_);
     ClearBackground(BLACK);
     EndTextureMode();
-    head_ = 0;
     saved_ = false;
     pose_ = view;
     seed_ = seed;
@@ -215,30 +209,29 @@ void Camera::end_scene(float real_frame_seconds) {
     const float weight = exposure_.sample(real_frame_seconds);
     if (weight > 0.f) {
         LE_GPU_ZONE("Accumulate light");
-        const int next = 1 - head_;
-        BeginTextureMode(buffers_[next]);
+        BeginTextureMode(integral_);
+        BeginBlendMode(BLEND_ADDITIVE);
         BeginShaderMode(integrate_);
-        SetShaderValueTexture(integrate_, old_location_, buffers_[head_].texture);
         SetShaderValue(integrate_, weight_location_, &weight, SHADER_UNIFORM_FLOAT);
         fullscreen(scene_.texture);
         EndShaderMode();
+        EndBlendMode();
         EndTextureMode();
-        head_ = next;
     }
     if (exposure_.complete()) {
         bake_review();
         state_ = State::review;
         draw_review();
-    } else if (exposure_.samples == 0u) {
-        draw_texture(scene_.texture);
     } else {
         LE_GPU_ZONE("Exposure preview");
-        const float elapsed = static_cast<float>(exposure_.elapsed), gain = sensitivity(iso());
+        const bool preview = exposure_.samples == 0u;
+        const float elapsed = preview ? 1.f : static_cast<float>(exposure_.elapsed);
+        const float gain = sensitivity(iso());
         ClearBackground(BLACK);
         BeginShaderMode(present_);
         SetShaderValue(present_, elapsed_location_, &elapsed, SHADER_UNIFORM_FLOAT);
         SetShaderValue(present_, gain_location_, &gain, SHADER_UNIFORM_FLOAT);
-        draw_texture(buffers_[head_].texture);
+        draw_texture(preview ? scene_.texture : integral_.texture);
         EndShaderMode();
     }
 }
@@ -250,7 +243,7 @@ void Camera::bake_review() {
     BeginShaderMode(present_);
     SetShaderValue(present_, elapsed_location_, &elapsed, SHADER_UNIFORM_FLOAT);
     SetShaderValue(present_, gain_location_, &gain, SHADER_UNIFORM_FLOAT);
-    fullscreen(buffers_[head_].texture);
+    fullscreen(integral_.texture);
     EndShaderMode();
     EndTextureMode();
 }

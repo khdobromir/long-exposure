@@ -64,11 +64,10 @@ void main() {
     reflection=mix(reflection,mix(fogColor*.58,skyHorizon*.92,.66),veil*.56);
     vec3 color=mix(sea,reflection,fresnel);
     color+=vec3(.042,.077,.081)*(gust+breeze*.95)*(1.-smoothstep(1.2,8.,pixel))*day;
-    vec3 spark=displayRGB(sunlight*.45);
     float sun=max(dot(r,sunDirection),0.);
     float glitter=(.18*pow(sun,mix(105.,48.,climateVisual.w))+.91*pow(sun,230.));
-    color+=spark*glitter*solarVisibility(position,vec3(0,1,0))*cloudLight(p);
+    vec3 spark=sunlight*glitter*solarVisibility(position,vec3(0,1,0))*cloudLight(p);
     color+=vec3(.19,.28,.31)*dot(slope,vec2(.48,.77))*day;
     color*=mix(.48,1.,smoothstep(0.,2.4,normal.y+.12*drift));
-    finalColor=vec4(atmospheric(color,position,eye,true),1.);
+    finalColor=vec4(atmospheric(linearRGB(color)+spark,position,eye,true),1.);
 }

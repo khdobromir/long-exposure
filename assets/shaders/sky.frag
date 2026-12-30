@@ -22,8 +22,8 @@ void main() {
     float s=max(dot(d,sunDirection),0.);
     float sunDisk=smoothstep(.999984,.999991,s);
     float glow=pow(s,1200.)*.26+pow(s,72.)*.065;
-    color+=displayRGB(sunlight*.42)*glow;
-    color=mix(color,displayRGB(sunlight*4.5),sunDisk*smoothstep(-.035,.035,sunDirection.y));
+    color+=sqrt(sunlight*.42)*glow;
+    float disk=sunDisk*smoothstep(-.035,.035,sunDirection.y);
     if(d.y>0.) {
         // Bounded smooth projection onto an angular, slowly drifting deck.
         // The haze takes over before the deck meets the distant islands; there
@@ -50,12 +50,13 @@ void main() {
         float warmth=twilight*pow(max(s,0.),3.8);
         vec3 cloudDark=mix(fogColor*.53,vec3(.39,.48,.62)*day,.39);
         vec3 cloudLit=mix(skyHorizon,vec3(1.,.98,.93)*day,.71);
-        cloudLit+=displayRGB(sunlight*.070)*(.25+.75*warmth);
+        cloudLit+=sqrt(sunlight*.070)*(.25+.75*warmth);
         vec3 cloudColor=mix(cloudDark,cloudLit,shade);
         vec3 grayBank=skyHorizon*(.76+.22*mass)+vec3(.018,.021,.027)*day;
         cloudColor=mix(cloudColor,grayBank,overcast*.92);
         float fade=smoothstep(.045,.27,elevation);
         color=mix(color,cloudColor,alpha*fade*.96);
+        disk*=1.-alpha*.94;
         float wisp=weatherNoise(vec2(uv.x*1.35+uv.y*.76,uv.y*4.6)+18.);
         float plume=smoothstep(.72,.94,wisp)*(1.-cover)*smoothstep(.30,.90,elevation);
         color=mix(color,cloudLit,plume*.16*(1.-alpha));
@@ -63,5 +64,5 @@ void main() {
         float bank=smoothstep(.38,.93,regional)*.16*(1.-smoothstep(.04,.19,elevation));
         color=mix(color,fogColor,bank);
     }
-    finalColor=vec4(clamp(color,0.,1.),1.);
+    finalColor=vec4(outputLight(linearRGB(color)+sunlight*disk*6.),1.);
 }

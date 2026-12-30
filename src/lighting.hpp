@@ -22,6 +22,7 @@ struct Lighting {
     float wetness{}; // 0 dry, 1 fully wet road and roof
     float wind{0.38f}; // normalised gust sea ripples / cloud motion
     float exposure{1.0f}; // positive scene-linear exposure multiplier on illuminated surfaces
+    bool linear_output{}; // photographic scene target, before the display curve
     bool cast_shadows{true}; // optional low-load mode; all materials/ambient/weather remain
 };
 
@@ -35,7 +36,7 @@ struct Illumination {
     Shader shader{};
     std::array<int, 7> colors{};
     int weather{-1}, fog{-1}, time{-1}, exposure{-1}, blossom{-1}, region{-1},
-        shadow_enabled{-1}, shadow_transform{-1};
+        linear_output{-1}, shadow_enabled{-1}, shadow_transform{-1};
     void bind(Shader source);
     void apply(const Lighting& light, const LightingMaps& maps) const;
 };

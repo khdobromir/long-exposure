@@ -164,12 +164,12 @@ Solar System::sample_solar() const noexcept {
     const float twilight=smooth(-17.0f,3.0f,degrees);
     const float clean_blue=smooth(-3.0f,22.0f,degrees);
     const float warm_horizon=twilight*(1.0f-smooth(3.0f,17.0f,degrees));
-    const auto color=mix({2.02f,0.83f,0.23f},{1.37f,1.27f,1.10f},smooth(3.0f,37.0f,degrees));
+    const auto color=mix({2.72f,0.88f,0.21f},{1.72f,1.48f,1.14f},smooth(4.0f,53.0f,degrees));
     const auto zenith=mix(mix({0.012f,0.021f,0.055f},{0.075f,0.145f,0.36f},twilight),
-                          {0.11f,0.43f,0.77f},clean_blue);
+                          {0.036f,0.36f,0.81f},clean_blue);
     auto horizon=mix(mix({0.027f,0.044f,0.09f},{0.34f,0.38f,0.57f},twilight),
-                     {0.77f,0.85f,0.88f},clean_blue);
-    horizon=mix(horizon,{0.82f,0.39f,0.19f},0.68f*warm_horizon);
+                     {0.71f,0.91f,0.97f},clean_blue);
+    horizon=mix(horizon,{1.00f,0.46f,0.21f},0.81f*warm_horizon);
     return {{static_cast<float>(-east),static_cast<float>(up),static_cast<float>(north)},
             color,zenith,horizon,static_cast<float>(std::asin(up)),daylight,twilight,static_cast<float>(hour_)};
 }
@@ -243,14 +243,16 @@ Lighting lighting(const Sample& sample,double weather_seconds) noexcept {
     const float cloud=saturate(weather.cloud);
     const float attenuation=1.0f-0.80f*std::max(cloud*cloud,rain);
     result.sunlight=scale(solar.color,solar.daylight*attenuation);
-    const Vector3 diffuse=mix({.072f,.095f,.152f},{.25f,.34f,.49f},solar.twilight);
-    const Vector3 overcast=mix({.058f,.077f,.119f},{.36f,.39f,.42f},solar.twilight);
-    result.ambient=scale(mix(diffuse,overcast,cloud*0.75f),1.0f-rain*0.29f);
+    const float day=smooth(.01f,.56f,solar.direction.y);
+    const Vector3 diffuse=mix({.034f,.055f,.127f},
+        mix({.155f,.148f,.365f},{.19f,.295f,.55f},day),solar.twilight);
+    const Vector3 overcast=mix({.049f,.059f,.121f},{.35f,.39f,.49f},solar.twilight);
+    result.ambient=scale(mix(diffuse,overcast,cloud*cloud*.85f),1.0f-rain*0.29f);
     const auto gray=mix({.031f,.036f,.061f},{.43f,.49f,.55f},solar.twilight);
     result.sky_zenith=mix(solar.sky_zenith,gray,cloud*0.72f);
     result.sky_horizon=mix(solar.sky_horizon,mix(gray,{.69f,.73f,.78f},solar.twilight*0.4f),
                            cloud*0.62f+rain*0.15f);
-    result.fog_color=mix(result.sky_horizon,mix({.05f,.07f,.13f},{.62f,.72f,.80f},solar.twilight),
+    result.fog_color=mix(result.sky_horizon,mix({.105f,.145f,.29f},{.43f,.64f,.88f},solar.twilight),
                          (1.0f-cloud*0.55f)*0.52f);
     result.fog_density=.00044f+.0026f*saturate(weather.fog*weather.fog)+.00105f*rain;
     result.cloud_cover=cloud;

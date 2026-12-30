@@ -89,7 +89,7 @@ vec3 glazing(vec3 frame, vec3 n, vec3 v, int kind) {
         rail=max(rail,rule(uv.y,.14,px.y));
     }
     float glint=rule(x-.022,.003,px.x)+rule(y-.023,.004,px.y);
-    return mix(col,frame+.116*glint,max(jamb,rail));
+    return mix(linearRGB(col),frame+.116*glint,max(jamb,rail));
 }
 
 void main() {
@@ -103,7 +103,7 @@ void main() {
         float verge=smoothstep(.03,.07,abs(ray.x*.37+ray.z*.28)+ray.y*.47);
         vec3 reflected=mix(skyHorizon*.31,skyColor(ray),horizon);
         reflected=mix(reflected,skyHorizon*.24,verge*(1.-smoothstep(.09,.15,ray.y))*.81);
-        reflected+=displayRGB(sunlight*.04)*smoothstep(.92,1.,dot(ray,sunDirection));
+        reflected=linearRGB(reflected)+sunlight*.04*smoothstep(.92,1.,dot(ray,sunDirection));
         finalColor=vec4(air(reflected),1);
         return;
     } else if(kind==sleeve) {
@@ -195,7 +195,7 @@ void main() {
     if(kind==display || kind==signboard || kind==diamond || kind==sunrise) {
         float night=1.-smoothstep(.15,.47,luminance(skyHorizon));
         float lease=smoothstep(.20,.43,hashWeather(floor(position.xz*.16)));
-        color=mix(color,base*.79+vec3(.08,.045,.02),night*lease*.73);
+        color+=linearRGB(base)*vec3(1.7,1.33,.91)*night*lease;
     }
     finalColor=vec4(air(color),1);
 }

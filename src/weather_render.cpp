@@ -103,6 +103,8 @@ void render_cell(const Lens& lens, const terrain::Field& field, const Lighting& 
     rgb = Vector3Lerp(rgb, {0.72f, .83f, .92f}, .37f * std::clamp(brightness * 1.65f, .1f, 1.f));
     rgb = Vector3Lerp(rgb, {1.f, .90f, .72f}, .24f * sunlit * (1.f - local.cloud));
     if (snow) rgb = Vector3Lerp(rgb, {.94f, .96f, 1.f}, .28f * std::sqrt(brightness));
+    if (lighting.linear_output)
+        rgb = {std::pow(rgb.x, 2.2f), std::pow(rgb.y, 2.2f), std::pow(rgb.z, 2.2f)};
     for (unsigned slot = 0; slot < slots_per_cell; ++slot) {
         if (snow && slot >= 8u) break;
         const auto p = particle(x, y, z, slot, seconds, local.wind, snow, seed);

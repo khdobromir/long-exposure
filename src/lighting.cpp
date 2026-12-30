@@ -13,6 +13,7 @@ void Illumination::bind(Shader source) {
     blossom = GetShaderLocation(shader, "seasonBlossom");
     region = GetShaderLocation(shader, "regionalEnabled");
     shader.locs[SHADER_LOC_MAP_ROUGHNESS] = GetShaderLocation(shader, "weatherMap");
+    linear_output = GetShaderLocation(shader, "linearOutput");
     shadow_enabled = GetShaderLocation(shader, "shadowsEnabled");
     shadow_transform = GetShaderLocation(shader, "worldToShadow");
     // DrawMesh binds this explicit map slot, not a per-frame dynamic texture unit.
@@ -35,6 +36,8 @@ void Illumination::apply(const Lighting& light, const LightingMaps& maps) const 
     set(exposure, &light.exposure, SHADER_UNIFORM_FLOAT);
     set(blossom, &light.blossom, SHADER_UNIFORM_FLOAT);
     const int has_grid = maps.weather.id != 0, cast = maps.shadow.id != 0;
+    const int linear = light.linear_output;
+    set(linear_output, &linear, SHADER_UNIFORM_INT);
     set(region, &has_grid, SHADER_UNIFORM_INT);
     set(shadow_enabled, &cast, SHADER_UNIFORM_INT);
     if (cast && shadow_transform >= 0)

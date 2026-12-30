@@ -163,11 +163,12 @@ bool run(const Case& preset, const fs::path& out, double shutter, int hz, Clock:
         changes.update(dt, pose.position, true);
         if (!buildings.update(changes)) return false;
         display.water_seconds += dt;
-        const auto light = climate::lighting(climate.sample({x, z}), climate.weather_seconds());
+        auto light = climate::lighting(climate.sample({x, z}), climate.weather_seconds());
         if (timed) glBeginQuery(GL_TIME_ELAPSED, timers.ids[i]);
         BeginDrawing();
         if (taking_photo) {
             scene.prepare_photo(pose, light, &buildings, i == 0);
+            light.linear_output = true;
             if (!camera.begin_scene()) {
                 if (timed) glEndQuery(GL_TIME_ELAPSED);
                 EndDrawing();
@@ -175,8 +176,8 @@ bool run(const Case& preset, const fs::path& out, double shutter, int hz, Clock:
             }
         }
         scene.draw(pose, display, light);
-            camera.end_scene(dt);
         if (taking_photo) {
+            camera.end_scene(dt);
             camera.draw_overlay();
         }
         // Include the final UI batch. Read queries only after the measured sequence.

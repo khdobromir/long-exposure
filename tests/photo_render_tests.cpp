@@ -17,6 +17,13 @@ void require(bool ok, const char* message) {
     }
 }
 
+// Fixture colours are normalized linear intensities in the scene attachment.
+float display(unsigned char channel, float weight = 1.f) {
+    const float x = static_cast<float>(channel) * weight / 255.f;
+    const float excess = std::max(x - .58f, 0.f);
+    return 255.f * std::pow(std::min(x, .58f) + excess / (1.f + excess / .42f), 1.f/2.2f);
+}
+
 Color read(Image im, int x, int y) { return GetImageColor(im, x, y); }
 }
 
@@ -63,11 +70,13 @@ int main(int argc, char** argv) {
         require(IsImageValid(im) && im.width == result->width && im.height == result->height,
                 "PNG dimensions equal metadata");
         const auto upper = read(im, 16, 16), lower = read(im, 16, 189);
-        require(upper.g==GREEN.g && upper.b==GREEN.b && lower.b==BLUE.b && lower.g==BLUE.g, "Vertical orientation and static marker preserved");
+        require(std::abs(upper.g-display(GREEN.g)) < 1.f && std::abs(upper.b-display(GREEN.b)) < 1.f &&
+                std::abs(lower.b-display(BLUE.b)) < 1.f && std::abs(lower.g-display(BLUE.g)) < 1.f,
+                "Vertical orientation and static marker preserved");
         const auto empty = read(im, 160, 15);
         require(empty.r < 5 && empty.g < 5 && empty.b < 5, "HUD not baked into the photograph");
         // RED is [230,41,55] in raylib, resulting in a linear-light 1/15 exposure.
-        const auto expected = 230.f * std::pow(1.f/15.f, 1.f/2.2f);
+        const auto expected = display(RED.r, 1.f/15.f);
         for (int k = 0; k < 15; ++k) {
             const auto value = read(im, 48+k*18, 113);
             require(std::abs(static_cast<float>(value.r) - expected) < 5.f,
@@ -106,9 +115,9 @@ int main(int argc, char** argv) {
         require(unequal.has_value(), "Second exposure export");
         im = LoadImage(unequal->image.string().c_str());
         const auto response = read(im, 180, 90);
-        const float weight = std::pow(2.f * .05f / .25f, 1.f / 2.2f);
-        require(std::abs(static_cast<float>(response.r) - patch.r * weight) < 3.f &&
-                std::abs(static_cast<float>(response.g) - patch.g * weight) < 3.f,
+        const float weight = 2.f * .05f / .25f;
+        require(std::abs(static_cast<float>(response.r) - display(patch.r, weight)) < 3.f &&
+                std::abs(static_cast<float>(response.g) - display(patch.g, weight)) < 3.f,
                 "Sample time and ISO influence actual output light");
         UnloadImage(im);
         camera.cancel();
@@ -133,7 +142,7 @@ int main(int argc, char** argv) {
         if (entry.path().extension() == ".json") {
             std::ifstream in(entry.path());
             const std::string text(std::istreambuf_iterator<char>(in), {});
-            require(text.contains("\"seed\": 305") && text.contains("[4,5,6]") &&
+            require(text.contains("time-weighted scene-linear light") && text.contains("\"seed\": 305") && text.contains("[4,5,6]") &&
                     text.contains("\"weather_seconds_at_open\": 12"), "Matching metadata");
         } else {
             auto image = LoadImage(entry.path().string().c_str());

@@ -921,7 +921,8 @@ void TerrainScene::draw(const View& view, TerrainDisplay display, const Lighting
         DrawRectangle(0, 0, canvas_width, canvas_height, WHITE);
         EndShaderMode();
     } else {
-        const auto color = [](Vector3 p) {
+        const auto color = [&](Vector3 p) {
+            if (visual.linear_output) p = {std::pow(p.x,2.2f),std::pow(p.y,2.2f),std::pow(p.z,2.2f)};
             const auto channel = [](float x) { return static_cast<unsigned char>(std::clamp(x,0.f,1.f)*255.f); };
             return Color{channel(p.x),channel(p.y),channel(p.z),255};
         };

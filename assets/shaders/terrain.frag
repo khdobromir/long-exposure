@@ -114,7 +114,7 @@ vec3 streets(vec3 ground, float sun, vec3 n) {
         surface = mix(surface, vec3(0.76, 0.79, 0.80), stripe(rail, 0.039, pixel));
     }
     vec3 lit = mode==0 ? litSurface(surface,n,position,eye,.74,1.,.80)
-        : surface * (vec3(0.57, 0.62, 0.69) + sun * vec3(0.68, 0.59, 0.48));
+        : linearRGB(surface * (vec3(0.57, 0.62, 0.69) + sun * vec3(0.68, 0.59, 0.48)));
     return mix(ground, air(lit), cover);
 }
 
@@ -180,6 +180,10 @@ vec3 development(vec3 n) {
         }
     }
     vec3 lit = litSurface(surface,n,position,eye,.84,.83,.88);
+    if (roadMode == 42 && parcelMode == 0 && mode == 0 && n.y > 0.9)
+        lit *= texture(texture0, position.xz / vec2(textureSize(texture0, 0)) + 0.5).a;
+    if (roadMode == 42 && planted && mode == 0 && parcelMode == 0 && n.y > .9)
+        lit *= 1.0 - .41*shelter();
     vec3 color = air(lit);
     if (proxy) return color;
     if (parcelMode==1) return land(color);
@@ -285,10 +289,6 @@ void main() {
     }
     if (roadMode == 40 || roadMode == 42) {
         vec3 color = development(n);
-        if (roadMode == 42 && parcelMode == 0 && mode == 0 && n.y > 0.9)
-            color *= texture(texture0, position.xz / vec2(textureSize(texture0, 0)) + 0.5).a;
-        if (planted && mode == 0 && parcelMode == 0 && n.y > .9)
-            color *= 1.0 - .41*shelter();
         finalColor = vec4(color,1.0);
         return;
     }
