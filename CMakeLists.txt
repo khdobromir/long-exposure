@@ -5,6 +5,7 @@ endif()
 project(LongExposure LANGUAGES C CXX)
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+option(LE_GL_MARKERS "Label OpenGL passes and textures for frame capture" OFF)
 option(LE_TRACY "Profile the application with Tracy" OFF)
 option(LE_SANITIZERS "Enable ASan and UBSan for project code" OFF)
 option(LE_GRAPHICS_TESTS "Run the render test (requires a display and OpenGL)" OFF)
@@ -98,12 +99,17 @@ le_defaults(geography)
 target_link_libraries(geography PUBLIC raylib)
 set(scene_sources src/scene.cpp src/exploration.cpp src/district.cpp src/climate.cpp
     src/weather_render.cpp src/transformation_render.cpp)
-le_executable(long-exposure src/main.cpp ${scene_sources} src/progress.cpp src/journal.cpp src/soundscape.cpp
-    src/photography.cpp src/photo_writer.cpp src/gallery.cpp)
-target_link_libraries(long-exposure PRIVATE geography)
-if(LE_TRACY)
-    target_link_libraries(long-exposure PRIVATE Tracy::TracyClient)
-endif()
+function(le_renderer target)
+    le_executable(${target} ${ARGN} ${scene_sources} src/photography.cpp src/photo_writer.cpp)
+    target_link_libraries(${target} PRIVATE geography)
+    if(LE_TRACY)
+        target_link_libraries(${target} PRIVATE Tracy::TracyClient)
+    endif()
+    if(LE_GL_MARKERS)
+        target_compile_definitions(${target} PRIVATE LE_GL_MARKERS)
+    endif()
+endfunction()
+le_renderer(long-exposure src/main.cpp src/progress.cpp src/journal.cpp src/soundscape.cpp src/gallery.cpp)
 
 # Ninja reruns configuration when a shader changes, even without relinking.
 foreach(shader IN ITEMS reference.vert reference.frag district.frag terrain.vert sky.vert wire.vert shadow.vert shadow.frag life.vert photo_accumulate.frag photo_present.frag)
@@ -158,6 +164,10 @@ install(FILES "${raylib_SOURCE_DIR}/src/external/glfw/LICENSE.md" DESTINATION li
 
 include(CTest)
 if(BUILD_TESTING)
+    le_renderer(graphics-check EXCLUDE_FROM_ALL tools/graphics_check.cpp)
+    target_compile_definitions(graphics-check PRIVATE LE_CONFIGURATION="$<CONFIG>"
+        LE_TRACY_ENABLED=$<BOOL:${LE_TRACY}> LE_MARKERS_ENABLED=$<BOOL:${LE_GL_MARKERS}>)
+
     le_executable(update-test tests/update.cpp)
     add_test(NAME update COMMAND update-test)
     le_executable(climate-test tests/climate.cpp src/climate.cpp)

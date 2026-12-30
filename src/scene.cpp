@@ -136,6 +136,9 @@ TerrainScene::TerrainScene(Scene scene) : material_(LoadMaterialDefault()), scen
     weather_texture_ = LoadTextureFromImage({weather_grid_.cells.data(), climate::WeatherGrid::side,
         climate::WeatherGrid::side, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8});
     if (IsTextureValid(weather_texture_)) {
+#ifdef LE_GL_MARKERS
+        markers::texture(weather_texture_.id, "Regional weather");
+#endif
         SetTextureFilter(weather_texture_, TEXTURE_FILTER_BILINEAR);
         SetTextureWrap(weather_texture_, TEXTURE_WRAP_CLAMP);
     } else TraceLog(LOG_WARNING, "Regional weather texture unavailable, using observer conditions");
@@ -184,6 +187,9 @@ TerrainScene::TerrainScene(Scene scene) : material_(LoadMaterialDefault()), scen
             shadow_cutout_ = GetShaderLocation(shadow_material_.shader, "cutout");
             shadow_target_ = LoadRenderTexture(shadow_resolution, shadow_resolution);
             if (IsRenderTextureValid(shadow_target_)) {
+#ifdef LE_GL_MARKERS
+                markers::texture(shadow_target_.texture.id, "Packed sun depth");
+#endif
                 SetTextureFilter(shadow_target_.texture, TEXTURE_FILTER_POINT);
                 SetTextureWrap(shadow_target_.texture, TEXTURE_WRAP_CLAMP);
                 for (auto* material : {&material_, &architecture_, &foliage_})

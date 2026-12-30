@@ -143,6 +143,12 @@ bool Camera::allocate() {
     final_ = color_buffer(width_, height_, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
     if (!IsRenderTextureValid(scene_) || !rlFramebufferComplete(scene_.id) || !buffers_[0].id ||
         !buffers_[1].id || !final_.id) return false;
+#ifdef LE_GL_MARKERS
+    markers::texture(scene_.texture.id, "Photo scene");
+    markers::texture(buffers_[0].texture.id, "Light integral A");
+    markers::texture(buffers_[1].texture.id, "Light integral B");
+    markers::texture(final_.texture.id, "Review and export");
+#endif
     SetTextureFilter(scene_.texture, TEXTURE_FILTER_POINT);
     SetTextureWrap(scene_.texture, TEXTURE_WRAP_CLAMP);
     SetTextureFilter(final_.texture, TEXTURE_FILTER_BILINEAR);
