@@ -273,7 +273,7 @@ int main() {
     check(!original.empty() && layout.bins == repeat.bins, "repeat boundary ownership");
     for (roads::Id i = 0; i < layout.boundaries.size(); ++i) {
         const auto& w = layout.boundaries[i];
-        const auto ids = layout.near(*field.development(), (w.a + w.b) * .5f);
+        const auto ids = layout.nearby_boundaries(*field.development(), (w.a + w.b) * .5f);
         check(std::ranges::count(ids, i) == 1, "indexed boundary");
         for (auto j : ids) {
             if (j >= i) continue;
@@ -286,7 +286,7 @@ int main() {
     for (const auto& site : sites) {
         if (!site.landing) continue;
         const float width = district.graph.edges[site.edge].design.width;
-        for (auto id : layout.near(*field.development(), site.at(0, -site.clearance + width / 2))) {
+        for (auto id : layout.nearby_boundaries(*field.development(), site.at(0, -site.clearance + width / 2))) {
             const auto& wall = layout.boundaries[id];
             if (wall.finish != Finish::masonry || wall.half != .087f) continue;
             const auto end = site.local(wall.b);

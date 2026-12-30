@@ -74,7 +74,7 @@ void geometry(const terrain::Field& field,const transformation::System& changes,
         for(std::size_t j=f.first;j<f.first+f.count;++j) {
             for(const auto pt:{vertices[j].rest,transformation::System::pose(vertices[j],.5f).position,vertices[j].alternate}) {
                 const auto p=Vector2{pt.x,pt.z};
-                for(auto other:field.architecture()->near(*field.development(),p)) {
+                for(auto other:field.development()->near(p)) {
                     if(other>=lots.size()||static_cast<std::size_t>(other)==row||lots[other].view_gap)continue;
                     const auto& neighbour=sites[other];
                     const auto local=neighbour.local(p);

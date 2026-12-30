@@ -14,22 +14,16 @@
 #include <cmath>
 
 namespace weather {
-namespace {
-struct Lens {
-    Vector3 eye, forward, right, up;
-    float tan_x, tan_y, metres_per_pixel;
-};
-
 // Reuse the active parcel index; don't render drops through the visible cover
 // of roofs, canopies or terraces. This is intentionally a vertical shelter
 // approximation, rather than a fluid simulation or expensive ray cast per drop.
-float surface_height(const terrain::Field& field, const Vector3& point) {
-    const Vector2 xz{point.x, point.z};
-    float top = field.ground(point.x, point.z);
+float surface_height(const terrain::Field& field, Vector2 xz) {
+    float top = field.ground(xz.x, xz.y);
     const auto* plan = field.development();
     const auto* layout = field.architecture();
     if (!plan || !layout) return top;
-    for (auto id : layout->near(*plan, xz)) {
+    for (auto id : plan->near(xz)) {
+        if (id >= plan->sites.size() || id >= layout->lots.size()) continue;
         const auto& lot = layout->lots[id];
         const auto& site = plan->sites[id];
         // Since all bounds have nonnegative height in the site frame, this
@@ -43,6 +37,12 @@ float surface_height(const terrain::Field& field, const Vector3& point) {
     }
     return top;
 }
+
+namespace {
+struct Lens {
+    Vector3 eye, forward, right, up;
+    float tan_x, tan_y, metres_per_pixel;
+};
 
 float luma(Vector3 rgb) {
     return rgb.x * .2126f + rgb.y * .7152f + rgb.z * .0722f;
@@ -116,7 +116,7 @@ void render_cell(const Lens& lens, const terrain::Field& field, const Lighting& 
         // Include enough margin for the ribbon's tail, so nothing pops at the viewport edge.
         if (depth < .5f || std::abs(Vector3DotProduct(lens.right, offset)) > lens.tan_x * depth + .8f ||
             std::abs(Vector3DotProduct(lens.up, offset)) > lens.tan_y * depth + .8f) continue;
-        const float top = surface_height(field, p.position);
+        const float top = surface_height(field, {p.position.x, p.position.z});
         if (p.position.y < top + .045f) continue;
         const float distance = std::sqrt(distance2);
         const float envelope = (1.f - smooth(20.f, particle_range, distance)) * smooth(.9f, 2.8f, distance);

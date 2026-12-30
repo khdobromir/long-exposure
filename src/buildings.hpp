@@ -106,7 +106,7 @@ struct Layout {
     infrastructure::Network utilities;
     int gaps{}, rim_openings{};
 
-    std::span<const roads::Id> near(const parcels::Plan& plan, Vector2 p) const {
+    std::span<const roads::Id> nearby_boundaries(const parcels::Plan& plan, Vector2 p) const {
         if (!plan.map.grid.contains(p.x, p.y)) return {};
         return bins[static_cast<roads::Id>(plan.bin(p))];
     }

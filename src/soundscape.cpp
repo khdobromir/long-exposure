@@ -218,9 +218,11 @@ float shelter_at(Vector3 pos,const terrain::Field* field) noexcept {
     const auto& plan=*field->development();
     const Vector2 p{pos.x,pos.z};
     float enclosure=0.f;
-    // Query only nearby authored lot bins, never allocate or raycast the district.
-    for(const auto offset:std::array<Vector2,5>{{{0,0},{6,0},{-6,0},{0,6},{0,-6}}}) {
-        for(auto id:layout.near(plan,{p.x+offset.x,p.y+offset.y})) {
+    // Visit every bin touching the falloff square, including diagonal
+    // neighbours. A site may occur in multiple bins, but max is idempotent.
+    constexpr Vector2 radius{9.f,9.f};
+    plan.visit({p-radius,p-radius,p+radius,p+radius}, [&](roads::Id bin) {
+        for(auto id:plan.bins[bin]) {
             if(id>=plan.sites.size()||id>=layout.lots.size())continue;
             const auto& site=plan.sites[id];
             const auto& lot=layout.lots[id];
@@ -231,7 +233,7 @@ float shelter_at(Vector3 pos,const terrain::Field* field) noexcept {
             const float distance=length2(dx,dz);
             enclosure=std::max(enclosure,(1.f-smooth(distance/9.f))*unit(lot.height()/4.f));
         }
-    }
+    });
     return enclosure;
 }
 

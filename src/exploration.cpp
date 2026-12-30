@@ -120,7 +120,7 @@ bool boundaries(const terrain::Field& field, Vector2& pos,
             changed = true;
         }
     }
-    for (auto id : layout.near(plan, pos)) {
+    for (auto id : layout.nearby_boundaries(plan, pos)) {
         const auto& w = layout.boundaries[id];
         const float length = Vector2Distance(w.a, w.b);
         const auto axis = (w.b - w.a) / length;

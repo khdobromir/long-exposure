@@ -69,7 +69,7 @@ bool walkway_clear(const terrain::Field& field, Vector2 point) {
     }
     const auto bin = static_cast<std::size_t>(plan->bin(point));
     if (city) {
-        for (auto i : city->near(*plan, point)) {
+        for (auto i : city->nearby_boundaries(*plan, point)) {
             const auto& b = city->boundaries[i];
             if (segment_distance(point, b.a, b.b) < radius + b.half) return false;
         }
