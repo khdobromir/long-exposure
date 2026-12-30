@@ -1,6 +1,7 @@
 #pragma once
 
 #include "scene_state.hpp"
+#include "transformation_render.hpp"
 #include "lighting.hpp"
 #include "district.hpp"
 #include "road_surface.hpp"
@@ -151,7 +152,8 @@ public:
     // Refresh cached shadow geometry before rendering into an external photo target.
     // Call before BeginTextureMode; draw() handles the ordinary screen path internally.
     void prepare_photo(const View& view, const Lighting& lighting,
-                       const transformation::Renderer* transformations = nullptr) const;
+                       const transformation::Renderer* transformations = nullptr,
+                       bool first_sample = true) const;
     void draw(const View& view, TerrainDisplay display, const Lighting& lighting = {}) const;
 
 private:
@@ -182,7 +184,7 @@ private:
                    Matrix shadow_matrix, bool shadows) const;
     };
     void update_shadows(const View& view, const Lighting& lighting,
-                        const transformation::Renderer* transformations, bool exact) const;
+                        const transformation::Renderer* transformations, bool first_sample) const;
     static constexpr int shadow_resolution = 2048;
     RenderTexture2D shadow_target_{};
     Material shadow_material_{};
@@ -194,7 +196,7 @@ private:
     mutable unsigned cached_layers_{};
     mutable const transformation::Renderer* cached_transforms_{};
     mutable std::uint64_t cached_transform_revision_{};
-    mutable float cached_transform_clock_{};
+    mutable transformation::ShadowPose cached_pose_;
     Illumination terrain_light_, building_light_, foliage_light_, wire_light_, sea_light_, sky_light_;
     int sky_eye_{-1};
 

@@ -35,10 +35,12 @@ bool Renderer::rebuild(const System& system) {
     std::vector<float> positions(source.size()*3),normals(source.size()*3),uv(source.size()*2);
     std::vector<unsigned char> colors(source.size()*4);
     std::vector<std::uint16_t> q(system.features().size());
+    std::vector<float> travel(q.size());
     for(std::size_t i=0;i<q.size();++i)q[i]=quantize(system.features()[i].progress);
     for(std::size_t i=0;i<source.size();++i) {
         const auto& v=source[i];
         if(v.feature>=q.size())return false;
+        travel[v.feature]=std::max(travel[v.feature],Vector3Distance(v.rest,v.alternate));
         const auto pose=System::pose(v,progress(q[v.feature]));
         put(positions,i,pose.position);put(normals,i,pose.normal);
         uv[i*2]=v.uv.x;uv[i*2+1]=v.uv.y;
@@ -62,7 +64,7 @@ bool Renderer::rebuild(const System& system) {
         }
     }
     release(mesh_);mesh_=pending;
-    positions_.swap(positions);normals_.swap(normals);poses_.swap(q);
+    positions_.swap(positions);normals_.swap(normals);poses_.swap(q);travel_.swap(travel);
     geometry_revision_=system.geometry_revision();
     pose_revision_=system.pose_revision();
     ++revision_;
@@ -74,7 +76,7 @@ bool Renderer::update(const System& system) {
         // A newly committed city has different world coordinates. Failed
         // dynamic upload may omit its ornaments, never draw the previous
         // city's positions over it. Try again on the next active update.
-        if(mesh_.vertexCount>0){release(mesh_);++revision_;}
+        if(mesh_.vertexCount>0){release(mesh_);poses_.clear();travel_.clear();++revision_;}
         return false;
     }
     if(pose_revision_==system.pose_revision())return true;
@@ -105,6 +107,20 @@ bool Renderer::update(const System& system) {
     pose_revision_=system.pose_revision();
     return true;
 }
+void Renderer::remember(ShadowPose& snapshot) const {
+    snapshot.geometry=geometry_revision_;
+    snapshot.poses=poses_;
+}
+
+bool Renderer::displaced(const ShadowPose& snapshot,float metres) const {
+    if(snapshot.geometry!=geometry_revision_ || poses_.size()!=snapshot.poses.size())return true;
+    // Each vertex interpolates linearly on its own segment. The longest
+    // segment bounds movement for the whole module since the last atlas.
+    for(std::size_t i=0;i<poses_.size();++i)
+        if(std::abs(progress(poses_[i])-progress(snapshot.poses[i]))*travel_[i]>metres)return true;
+    return false;
+}
+
 void Renderer::draw(const Material& material) const noexcept {
     if(mesh_.vertexCount>0&&mesh_.vaoId)DrawMesh(mesh_,material,MatrixIdentity());
 }

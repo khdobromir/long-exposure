@@ -69,9 +69,11 @@ The renderer preallocates position and normal arrays once per layout and
 updates their dirty contiguous span only when a quantized (1/1024) local
 pose changes. At the actual maximum 2.52 m displacement this corresponds
 to about 2.5 mm. There is one extra architecture batch and no per-frame heap
-allocation. The real shadow renderer sees the same mesh; an exact still
-photograph can refresh its shadow projection, while ordinary exploration
-uses the bounded shadow cache.
+allocation. The shadow renderer uses the same mesh. The first photographic
+sample requests current shadows. Later frames and exploration compare the
+longest vertex travel in each module with the pose at the last atlas update.
+Motion above one third of a shadow texel refreshes the projection, even with
+a fixed sky.
 
 `System::save` and `load` serialize elapsed local clocks in
 `LONG_EXPOSURE_CHANGES 1` with the city seed, exact stable ID count and

@@ -797,7 +797,7 @@ void draw_features(const terrain::Field& field) {
 } // namespace
 
 void TerrainScene::update_shadows(const View& view, const Lighting& light,
-                                  const transformation::Renderer* transformations, bool exact) const {
+                                  const transformation::Renderer* transformations, bool first_sample) const {
     if (!light.cast_shadows || !IsRenderTextureValid(shadow_target_) || shadow_cutout_ < 0 ||
         light.sun_direction.y < .055f || Vector3Length(light.sunlight) < .045f)
         return;
@@ -813,14 +813,16 @@ void TerrainScene::update_shadows(const View& view, const Lighting& light,
     const auto* transforms = field().architecture() && detailed_ && !preview() && !comparing_
         ? transformations : nullptr;
     const auto transform_revision = transforms ? transforms->revision() : 0;
-    // Slow decorative changes need not redraw a 2k atlas for every uploaded
-    // sub-centimetre pose. An actual photo captures the current pose exactly.
+    // A third of a texel bounds the projected displacement even at full
+    // speed. Measure from the last rendered pose, independent of weather.
+    constexpr float tolerance = 255.f / (3.f * shadow_resolution);
     const bool transform_change = transforms != cached_transforms_ ||
-        (transform_revision != cached_transform_revision_ &&
-         (exact || std::abs(light.cloud_seconds - cached_transform_clock_) >= 1.f));
+        (transforms && transform_revision != cached_transform_revision_ &&
+         (first_sample || transforms->displaced(cached_pose_, tolerance)));
+    // Keep moving sunlight within about a quarter degree between updates.
     if (shadow_ready_ && cached_layers_ == layers && !transform_change &&
         Vector2DistanceSqr(center, cached_center_) < 1.f &&
-        Vector3DotProduct(direction, cached_sun_) > .99975f) return;
+        Vector3DotProduct(direction, cached_sun_) > (first_sample ? .9999999f : .99999f)) return;
     const Vector3 target{center.x, 23.f, center.y};
     const Vector3 up = direction.y > .97f ? Vector3{0,0,1} : Vector3{0,1,0};
     const Camera3D sun_camera{target + direction * 310.f, target, up, 255.f, CAMERA_ORTHOGRAPHIC};
@@ -875,14 +877,14 @@ void TerrainScene::update_shadows(const View& view, const Lighting& light,
     cached_sun_ = direction;
     cached_transforms_ = transforms;
     cached_transform_revision_ = transform_revision;
-    cached_transform_clock_ = light.cloud_seconds;
+    if (transforms) transforms->remember(cached_pose_);
     shadow_ready_ = true;
 }
 
 void TerrainScene::prepare_photo(const View& view, const Lighting& lighting,
-                                const transformation::Renderer* transformations) const {
+                                const transformation::Renderer* transformations, bool first_sample) const {
     if (lighting.cast_shadows && built_scene() && !comparing_ && rlGetActiveFramebuffer() == 0)
-        update_shadows(view, lighting, transformations, true);
+        update_shadows(view, lighting, transformations, first_sample);
 }
 
 void TerrainScene::draw(const View& view, TerrainDisplay display, const Lighting& lighting) const {

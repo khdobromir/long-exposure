@@ -746,7 +746,7 @@ int main(int argc, char** argv) {
         BeginDrawing();
         if (gallery.active()) gallery.draw();
         else if (terrain_scene && camera.capturing()) {
-            terrain_scene->prepare_photo(camera.pose(), lighting, display.transformations);
+            terrain_scene->prepare_photo(camera.pose(), lighting, display.transformations, camera.samples() == 0);
             if (camera.begin_scene()) {
                 terrain_scene->draw(camera.pose(), display, lighting);
                 camera.end_scene(active ? GetFrameTime() : 0.f);

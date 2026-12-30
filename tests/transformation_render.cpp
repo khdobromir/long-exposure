@@ -55,10 +55,15 @@ int inspect(const char* export_prefix) {
     changes.set_elapsed(rest);
     if(!renderer.update(changes)||renderer.revision()!=old_rev)return 5;
     Image before=capture(scene,view,display,lighting);
+    transformation::ShadowPose cached;
+    renderer.remember(cached);
+    changes.update(1.f/60.f,eye,true);
+    if(!renderer.update(changes) || renderer.displaced(cached,.04f))return 10;
     changes.set_elapsed(raised);
     if(feature->progress!=1||!renderer.update(changes)||renderer.revision()<=old_rev) {
         UnloadImage(before);return 6;
     }
+    if(!renderer.displaced(cached,.04f))return 11;
     Image after=capture(scene,view,display,lighting);
     if(!IsImageValid(before)||!IsImageValid(after)||before.width!=after.width||before.height!=after.height) {
         UnloadImage(before);UnloadImage(after);return 7;
