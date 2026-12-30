@@ -1,3 +1,4 @@
+#include "profiling.hpp"
 #include "ui_text.hpp"
 #include "photo_writer.hpp"
 
@@ -164,6 +165,7 @@ void Camera::release() {
 
 bool Camera::start(const View& view, std::uint32_t seed, const climate::Sample& at, double weather_seconds,
                    bool dynamic_lighting) {
+    LE_ZONE("Open shutter");
     if (!composing()) return false;
     if (!prepare_shaders()) {
         message_ = "Camera shaders unavailable. Check assets/shaders.";
@@ -199,12 +201,14 @@ bool Camera::begin_scene() {
 }
 
 void Camera::end_scene(float real_frame_seconds) {
+    LE_ZONE("Photo integration and preview");
     if (!inside_scene_) return;
     EndTextureMode();
     inside_scene_ = false;
     if (!capturing()) return;
     const float weight = exposure_.sample(real_frame_seconds);
     if (weight > 0.f) {
+        LE_GPU_ZONE("Accumulate light");
         const int next = 1 - head_;
         BeginTextureMode(buffers_[next]);
         BeginShaderMode(integrate_);
@@ -222,6 +226,7 @@ void Camera::end_scene(float real_frame_seconds) {
     } else if (exposure_.samples == 0u) {
         draw_texture(scene_.texture);
     } else {
+        LE_GPU_ZONE("Exposure preview");
         const float elapsed = static_cast<float>(exposure_.elapsed), gain = sensitivity(iso());
         ClearBackground(BLACK);
         BeginShaderMode(present_);
@@ -233,6 +238,7 @@ void Camera::end_scene(float real_frame_seconds) {
 }
 
 void Camera::bake_review() {
+    LE_GPU_ZONE("Bake review");
     const float elapsed = static_cast<float>(exposure_.elapsed), gain = sensitivity(iso());
     BeginTextureMode(final_);
     BeginShaderMode(present_);
@@ -316,7 +322,10 @@ bool Camera::save(const std::filesystem::path& data_directory) {
         message_ = "The application data directory is unavailable.";
         return false;
     }
-    readback_ = LoadImageFromTexture(final_.texture);
+    {
+        LE_ZONE("Review readback");
+        readback_ = LoadImageFromTexture(final_.texture);
+    }
     if (!IsImageValid(readback_) || readback_.format != PIXELFORMAT_UNCOMPRESSED_R8G8B8A8) {
         if (readback_.data) UnloadImage(readback_);
         readback_ = {};

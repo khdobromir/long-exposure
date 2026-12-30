@@ -5,6 +5,7 @@ endif()
 project(LongExposure LANGUAGES C CXX)
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+option(LE_TRACY "Profile the application with Tracy" OFF)
 option(LE_SANITIZERS "Enable ASan and UBSan for project code" OFF)
 option(LE_GRAPHICS_TESTS "Run the render test (requires a display and OpenGL)" OFF)
 
@@ -32,6 +33,37 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang" AND NOT MSVC)
     foreach(dep IN ITEMS raylib glfw)
         target_compile_options(${dep} PRIVATE -Wno-error=pointer-arith -Wno-error=implicit-function-declaration)
     endforeach()
+endif()
+
+if(LE_TRACY)
+    # Tracy 0.15.1. Keep the diagnostic client local and exclude the upstream tools.
+    set(TRACY_ENABLE ON)
+    set(TRACY_ONLY_LOCALHOST ON)
+    set(TRACY_NO_BROADCAST ON)
+    set(TRACY_NO_CODE_TRANSFER ON)
+    set(CMAKE_DISABLE_FIND_PACKAGE_rocprofiler-sdk ON)
+    FetchContent_Declare(tracy SYSTEM EXCLUDE_FROM_ALL
+        URL https://codeload.github.com/wolfpld/tracy/tar.gz/460c346d4ffae20469ce628e102ba13aace947e7
+        DOWNLOAD_NAME tracy-0.15.1.tar.gz
+        URL_HASH SHA256=ebe6a96106196a3e1fe7ebb0454ed80fb9bdf25d8745ee5d351d81a07c757323
+    )
+    FetchContent_MakeAvailable(tracy)
+    # The pinned client embeds these notices at the top of each source file.
+    file(READ "${tracy_SOURCE_DIR}/LICENSE" notices)
+    foreach(source IN ITEMS common/tracy_lz4.cpp client/tracy_concurrentqueue.h
+                            client/tracy_SPSCQueue.h client/tracy_rpmalloc.cpp libbacktrace/elf.cpp)
+        file(READ "${tracy_SOURCE_DIR}/public/${source}" header LIMIT 4096)
+        string(FIND "${header}" "*/" end)
+        if(source STREQUAL "client/tracy_concurrentqueue.h")
+            string(FIND "${header}" "#pragma once" end)
+        else()
+            math(EXPR end "${end} + 2")
+        endif()
+        string(SUBSTRING "${header}" 0 ${end} notice)
+        string(APPEND notices "\n${source}\n${notice}\n")
+    endforeach()
+    file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/tracy.txt" "${notices}")
+    install(FILES "${CMAKE_CURRENT_BINARY_DIR}/tracy.txt" DESTINATION licenses)
 endif()
 
 function(le_defaults target)
@@ -69,6 +101,9 @@ set(scene_sources src/scene.cpp src/exploration.cpp src/district.cpp src/climate
 le_executable(long-exposure src/main.cpp ${scene_sources} src/progress.cpp src/journal.cpp src/soundscape.cpp
     src/photography.cpp src/photo_writer.cpp src/gallery.cpp)
 target_link_libraries(long-exposure PRIVATE geography)
+if(LE_TRACY)
+    target_link_libraries(long-exposure PRIVATE Tracy::TracyClient)
+endif()
 
 # Ninja reruns configuration when a shader changes, even without relinking.
 foreach(shader IN ITEMS reference.vert reference.frag district.frag terrain.vert sky.vert wire.vert shadow.vert shadow.frag life.vert photo_accumulate.frag photo_present.frag)

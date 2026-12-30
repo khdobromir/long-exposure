@@ -1,3 +1,4 @@
+#include "profiling.hpp"
 #include "photo_writer.hpp"
 
 #include <chrono>
@@ -61,6 +62,10 @@ struct Publication {
 
 std::optional<Saved> write_photo(fs::path directory, Saved record, climate::Sample surroundings,
                                  double weather_seconds, bool dynamic_lighting, const unsigned char* pixels) {
+#ifdef TRACY_ENABLE
+    tracy::SetThreadName("Photograph export");
+#endif
+    LE_ZONE("Encode and save photograph");
     directory /= "photographs";
     std::error_code error;
     fs::create_directories(directory, error);
@@ -75,6 +80,7 @@ std::optional<Saved> write_photo(fs::path directory, Saved record, climate::Samp
                               record.width, record.height, 4, &bytes), std::free);
     if (!png || bytes <= 0) return {};
 
+    LE_ZONE("Publish PNG and JSON");
     for (unsigned attempt = 0; attempt < 1000; ++attempt) {
         const auto stem = "exposure-" + std::to_string(timestamp) + "-" + std::to_string(attempt);
         record.image = directory / (stem + ".png");

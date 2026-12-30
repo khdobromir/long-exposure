@@ -1,3 +1,4 @@
+#include "profiling.hpp"
 #include "ui_text.hpp"
 #include "scene.hpp"
 #include "climate.hpp"
@@ -28,6 +29,7 @@ class Window {
 public:
     Window() {
         SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_VSYNC_HINT);
+        LE_ZONE("Window and GL initialization");
         InitWindow(1280, 720, "Long Exposure");
     }
     ~Window() {
@@ -423,6 +425,7 @@ int main(int argc, char** argv) {
     }
     const Window window;
     if (!IsWindowReady()) return EXIT_FAILURE;
+    const FrameProfiler profiler;
     const ui::Typography typography;
     std::optional<ReferenceScene> reference;
     std::optional<CityScene> city;
@@ -503,6 +506,7 @@ int main(int argc, char** argv) {
     // to relative motion. XWayland can deliver both after scene construction.
     if (capture) PollInputEvents();
     while (!WindowShouldClose()) {
+        LE_ZONE("Game frame");
         finish_photo(false);
         const bool minimized = IsWindowMinimized();
         const bool focused = IsWindowFocused() && !minimized;
@@ -537,6 +541,7 @@ int main(int argc, char** argv) {
 
         const bool active = captured && !changed && !fullscreen;
         if (active && terrain_scene) {
+            LE_ZONE("Camera and interface input");
             if (IsKeyPressed(KEY_K)) { sound.set_muted(!sound.muted()); audio_notice = 2.f; }
             const int volume_step = static_cast<int>(IsKeyPressed(KEY_EQUAL)) -
                                     static_cast<int>(IsKeyPressed(KEY_MINUS));
@@ -691,8 +696,12 @@ int main(int argc, char** argv) {
                             terrain_scene ? &terrain_scene->field() : nullptr);
         state.update(GetFrameTime(), reference ? focused : active);
         display.water_seconds = static_cast<float>(state.water_seconds);
-        if (dynamic_light) climate.update(GetFrameTime(), active);
+        if (dynamic_light) {
+            LE_ZONE("Climate clock");
+            climate.update(GetFrameTime(), active);
+        }
         if (life_renderer) {
+            LE_ZONE("Actors and visits");
             if (terrain_scene->field().architecture() && terrain_scene->streets() &&
                 life_seed != terrain_scene->seed()) {
                 life.rebuild(terrain_scene->field(), terrain_scene->graph(), terrain_scene->seed());
@@ -707,6 +716,7 @@ int main(int argc, char** argv) {
                 discovery_seconds = 3.f;
         }
         if (change_renderer) {
+            LE_ZONE("Building changes and upload");
             if (terrain_scene->field().architecture() && !progress.has_changes())
                 progress.open_changes(terrain_scene->field(), options->transform_seconds);
             display.transformations = progress.has_changes() ? &*change_renderer : nullptr;
@@ -734,6 +744,7 @@ int main(int argc, char** argv) {
         const auto eye = observer.view().position;
         const climate::Sample surroundings = climate.sample({eye.x, eye.z});
         if (sound.available() && terrain_scene) {
+            LE_ZONE("Soundscape");
             const auto* graph = !terrain_scene->comparing() && terrain_scene->streets() ? &terrain_scene->graph() : nullptr;
             const auto& field = terrain_scene->field();
             const auto surface = !observer.aerial() && observer.speed() > .001f
@@ -816,7 +827,11 @@ int main(int argc, char** argv) {
         }
         if (!reference && !capture)
             ui::text("F1  Resume exploration", GetScreenWidth() - 260, GetScreenHeight() - 40, 20, WHITE);
-        EndDrawing();
+        {
+            LE_ZONE("Final batch, swap, limiter and events");
+            EndDrawing();
+        }
+        profiler.end_frame();
     }
     finish_photo(true);
     if (!progress.flush()) {

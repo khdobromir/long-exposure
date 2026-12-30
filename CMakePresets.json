@@ -10,18 +10,21 @@
     { "name": "debug", "inherits": "base", "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" } },
     { "name": "release", "inherits": "base", "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" } },
     { "name": "relwithdebinfo", "inherits": "base", "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo" } },
+    { "name": "profile", "inherits": "relwithdebinfo", "cacheVariables": { "LE_TRACY": "ON" } },
     { "name": "sanitized", "inherits": "debug", "cacheVariables": { "LE_SANITIZERS": "ON" } }
   ],
   "buildPresets": [
     { "name": "debug", "configurePreset": "debug" },
     { "name": "release", "configurePreset": "release" },
     { "name": "relwithdebinfo", "configurePreset": "relwithdebinfo" },
+    { "name": "profile", "configurePreset": "profile" },
     { "name": "sanitized", "configurePreset": "sanitized" }
   ],
   "testPresets": [
     { "name": "debug", "configurePreset": "debug", "output": { "outputOnFailure": true } },
     { "name": "release", "configurePreset": "release", "output": { "outputOnFailure": true } },
     { "name": "relwithdebinfo", "configurePreset": "relwithdebinfo", "output": { "outputOnFailure": true } },
+    { "name": "profile", "configurePreset": "profile", "output": { "outputOnFailure": true } },
     { "name": "sanitized", "configurePreset": "sanitized", "output": { "outputOnFailure": true } }
   ]
 }
