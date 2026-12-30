@@ -6,6 +6,7 @@ in float pathOffset;
 in float deck;
 in vec3 normal;
 uniform vec3 eye;
+uniform sampler2D grainMap;
 uniform vec2 elevations;
 uniform int mode;
 uniform bool contours;
@@ -105,15 +106,25 @@ vec3 streets(vec3 ground, float sun, vec3 n) {
     float dash = stripe(mod(paint.y, 8.0) - 4.0, 1.65, fwidth(paint.y));
     if (collector && !tram && grading.y > 6.0 && bands.x < -1.0)
         surface = mix(surface, ivory, lane * dash * 0.85);
+    float steel=0.;
     if (tram) {
         float lateral = 8.0 - bands.x;
         float rail = abs(lateral - @TRACK_OFFSET@) - @RAIL_OFFSET@;
         surface = mix(surface, vec3(0.46, 0.49, 0.50), 1.0 - smoothstep(2.83, 2.91, lateral));
         surface = mix(surface, ivory, stripe(lateral - 2.92, 0.066, pixel));
         surface = mix(surface, vec3(0.14, 0.18, 0.22), stripe(rail, 0.094, pixel));
-        surface = mix(surface, vec3(0.76, 0.79, 0.80), stripe(rail, 0.039, pixel));
+        steel=stripe(rail,.039,pixel);
+        surface=mix(surface,vec3(.69,.73,.77),steel);
     }
-    vec3 lit = mode==0 ? litSurface(surface,n,position,eye,.74,1.,.80)
+    float grit=texture(grainMap,position.xz/4.).r-.5;
+    float patchTone=texture(grainMap,position.xz/67.).r-.5;
+    float paintMask=smoothstep(.72,.86,surface.r);
+    float curb=1.-smoothstep(.10,.64,abs(edge));
+    float aggregate=(.31*grit+.074*patchTone-.12*curb)*(1.-steel)*(1.-.72*paintMask);
+    surface*=1.+aggregate;
+    float rough=mix(.75+.14*patchTone-.18*paintMask,.19,steel);
+    float porous=mix(1.,.61,shoulder*(1.-mouth)+foot*mouth);
+    vec3 lit = mode==0 ? litSurface(surface,n,position,eye,rough,porous,.80)
         : linearRGB(surface * (vec3(0.57, 0.62, 0.69) + sun * vec3(0.68, 0.59, 0.48)));
     return mix(ground, air(lit), cover);
 }
@@ -179,7 +190,9 @@ vec3 development(vec3 n) {
             surface *= 1.0-slot*(.67-.29*stripe(fract((p.x+p.y)*13)-.5,.13,fwidth((p.x+p.y)*13)));
         }
     }
-    vec3 lit = litSurface(surface,n,position,eye,.84,.83,.88);
+    vec2 face=wall ? vec2(dot(position.xz,vec2(n.z,-n.x)),position.y) : position.xz;
+    surface*=.93+.14*texture(grainMap,face/5.).r;
+    vec3 lit = litSurface(surface,n,position,eye,.84,.66,.88);
     if (roadMode == 42 && parcelMode == 0 && mode == 0 && n.y > 0.9)
         lit *= texture(texture0, position.xz / vec2(textureSize(texture0, 0)) + 0.5).a;
     if (roadMode == 42 && planted && mode == 0 && parcelMode == 0 && n.y > .9)
@@ -253,7 +266,7 @@ vec3 hillside(vec3 n) {
     float grain = mix(0.5,variation(p*0.67),1.0-smoothstep(0.9,3.8,footprint));
     float rough = 0.53*fold + 0.32*mottling + 0.15*grain;
     float woods = smoothstep(0.0,150.0,length(p)-160.0+45.0*fold);
-    vec3 meadow = mix(vec3(0.33,0.46,0.30),vec3(0.59,0.65,0.40),rough);
+    vec3 meadow = mix(vec3(.16,.35,.25),vec3(.46,.61,.29),rough);
     vec3 slope = mix(vec3(0.065,0.22,0.18),vec3(0.34,0.53,0.19),rough);
     vec3 base = mix(meadow,slope,woods);
     float rocky = max(1.0-smoothstep(1.2,5.4,position.y),1.0-smoothstep(0.54,0.8,n.y));
@@ -269,12 +282,15 @@ vec3 hillside(vec3 n) {
         float shade = shelter();
         float bank = smoothstep(.27,.75,mottling + .48*(grain-.5));
         float tuft = smoothstep(.47,.67,grain + .22*(mottling-.5));
-        base = mix(base,vec3(.38,.51,.23),tuft * (.55-.34*woods) * (1.-rocky));
-        float grass = variation(axis*2.7 + 2.0*grain);
-        float blades = variation(p*vec2(28.,19.) + 3.0*grass);
-        float detail = (grass-.5)*(1.0-smoothstep(.06,.32,footprint));
-        detail += .75*(blades-.5)*(1.0-smoothstep(.009,.042,footprint));
-        base *= mix(vec3(.86,.91,.89),vec3(1.09,1.04,.91),bank) + .35*detail;
+        base = mix(base,vec3(.23,.48,.19),tuft * (.55-.34*woods) * (1.-rocky));
+        vec2 turf=axis+vec2(.18,.34)*position.y;
+        float grass=texture(grainMap,turf/33.).r-.5;
+        float blades=texture(grainMap,turf*vec2(.22,.086)).r-.5;
+        float litter=texture(grainMap,turf/3.5).r-.5;
+        float soil=smoothstep(.59,.87,grain+.25*grass)*(1.-rocky);
+        base=mix(base,vec3(.39,.32,.21),soil*.64);
+        base*=mix(vec3(.77,.87,.91),vec3(1.07,1.08,.96),bank)
+              +(.34*grass+.62*blades+.56*litter)*(1.-.66*rocky);
         base = mix(base,vec3(.11,.19,.075),shade*.83);
     }
     base*=mix(vec3(1.),pow(max(foliageTint,vec3(.05)),vec3(1./2.2)),(1.-rocky)*.78);
@@ -299,7 +315,8 @@ void main() {
         float lip = smoothstep(.86-pixel,.94+pixel,deck) * (1.0-smoothstep(.22,.75,pixel));
         vec3 riser = mix(vec3(.32,.33,.34),vec3(.46,.46,.44),deck) + vec3(.19,.18,.15)*lip;
         vec3 stone = n.y > 0.5 ? mix(vec3(0.44,0.45,0.44), vec3(0.72,0.70,0.64), seam) : riser;
-        vec3 lit = litSurface(stone,n,position,eye,.79,.82,.82);
+        stone*=.91+.18*texture(grainMap,(position.xz+position.y*vec2(.65,.94))/4.).r;
+        vec3 lit = litSurface(stone,n,position,eye,.79,.72,.82);
         vec3 color = air(lit);
         if (roadMode == 21 || roadMode == 22 || roadMode == 31) color = vec3(0.79,0.60,1.0);
         if (roadMode == 26) color = vec3(0.96,0.16,0.23);

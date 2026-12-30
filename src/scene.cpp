@@ -15,6 +15,7 @@
 #include <utility>
 #include <filesystem>
 #include <exception>
+#include <random>
 
 namespace {
 Shader load_shader(const char* fragment_name, const char* vertex_name = "reference.vert") {
@@ -133,6 +134,17 @@ TerrainScene::TerrainScene(Scene scene) : material_(LoadMaterialDefault()), scen
     crossings_ = GetShaderLocation(material_.shader, "crossings");
     planted_ = GetShaderLocation(material_.shader, "planted");
     terrain_light_.bind(material_.shader);
+    // One repeatable, mip-filtered grain tile shared by pavement, grass and facades.
+    std::array<unsigned char, 256 * 256> grain{};
+    std::minstd_rand random(817);
+    for (auto& sample : grain) sample = static_cast<unsigned char>(random() >> 16);
+    auto& detail = material_.maps[MATERIAL_MAP_NORMAL].texture;
+    detail = LoadTextureFromImage({grain.data(), 256, 256, 1, PIXELFORMAT_UNCOMPRESSED_GRAYSCALE});
+    if (!IsTextureValid(detail)) return;
+    GenTextureMipmaps(&detail);
+    if (detail.mipmaps <= 1) return;
+    SetTextureFilter(detail, TEXTURE_FILTER_TRILINEAR);
+    material_.shader.locs[SHADER_LOC_MAP_NORMAL] = GetShaderLocation(material_.shader, "grainMap");
     weather_texture_ = LoadTextureFromImage({weather_grid_.cells.data(), climate::WeatherGrid::side,
         climate::WeatherGrid::side, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8});
     if (IsTextureValid(weather_texture_)) {
@@ -169,6 +181,8 @@ TerrainScene::TerrainScene(Scene scene) : material_(LoadMaterialDefault()), scen
         building_eye_ = GetShaderLocation(shader, "eye");
         building_coast_ = GetShaderLocation(shader, "coastal");
         building_light_.bind(shader);
+        architecture_.maps[MATERIAL_MAP_NORMAL].texture = detail;
+        shader.locs[SHADER_LOC_MAP_NORMAL] = GetShaderLocation(shader, "grainMap");
         wire_ = LoadMaterialDefault();
         wire_.shader = load_shader("wire.frag", "wire.vert");
         if (!IsShaderValid(wire_.shader) || wire_.shader.id == rlGetShaderIdDefault()) return;
@@ -232,7 +246,10 @@ TerrainScene::~TerrainScene() {
     if (shadow_target_.id) UnloadRenderTexture(shadow_target_);
     if (foliage_.maps) UnloadMaterial(foliage_);
     if (wire_.maps) UnloadMaterial(wire_);
-    if (architecture_.maps) UnloadMaterial(architecture_);
+    if (architecture_.maps) {
+        architecture_.maps[MATERIAL_MAP_NORMAL].texture = {};
+        UnloadMaterial(architecture_);
+    }
     if (sea_.maps) UnloadMaterial(sea_);
     if (sky_.id) UnloadShader(sky_);
     UnloadMaterial(material_);
@@ -368,6 +385,7 @@ Observer TerrainScene::spawn() const {
 
 bool TerrainScene::rebuild(terrain::Seed seed) try {
     LE_ZONE("District construction and replacement");
+    if (!material_.maps || material_.maps[MATERIAL_MAP_NORMAL].texture.mipmaps <= 1) return false;
     if (eye_ < 0 || mode_ < 0 || contours_ < 0 || range_ < 0 || road_mode_ < 0 || parcel_mode_ < 0)
         return false;
     if (built_scene() &&

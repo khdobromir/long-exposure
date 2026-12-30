@@ -26,9 +26,9 @@ struct Palette {
         // Carry the same glazing across the doors, shop bays and corner returns.
         const auto frontage = b.variation(66);
         storefront = b.family == Family::apartment || frontage < .24f ? Finish::privacy
-                     : traditional && v < .66f                        ? Finish::glass
+                     : traditional && v < .66f                        ? Finish::shop_glass
                      : frontage < .64f                                ? Finish::display
-                                                                      : Finish::glass;
+                                                                      : Finish::shop_glass;
         shutters = b.variation(45) < (traditional ? .72f : .32f);
         rails = b.variation(46) < .53f;
     }

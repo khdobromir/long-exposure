@@ -200,6 +200,7 @@ struct BuildingAudit {
                     ++entrances;
                 }
                 if ((kind >= Finish::glass && kind <= Finish::lattice) || kind == Finish::display ||
+                    kind == Finish::shop_glass ||
                     kind == Finish::blinds || kind == Finish::privacy || kind == Finish::balcony_door) {
                     const float sill = std::min({a.y, c.y, d.y}) - s.level;
                     const float head = std::max({a.y, c.y, d.y}) - s.level;

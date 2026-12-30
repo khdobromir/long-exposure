@@ -5,6 +5,7 @@ in vec3 normal;
 in vec2 paint;
 in vec4 finishColor;
 uniform vec3 eye;
+uniform sampler2D grainMap;
 uniform bool coastal;
 out vec4 finalColor;
 
@@ -39,6 +40,7 @@ vec3 roofing(vec3 base, vec3 n, int kind) {
 }
 
 vec3 glazing(vec3 frame, vec3 n, vec3 v, int kind) {
+    bool shop=kind==display || kind==shop_glass;
     vec2 uv=vec2(fract(paint.x),paint.y);
     vec2 px=max(fwidth(paint),vec2(.0001));
     float x=min(uv.x,1.0-uv.x), y=min(uv.y,1.0-uv.y);
@@ -47,6 +49,7 @@ vec3 glazing(vec3 frame, vec3 n, vec3 v, int kind) {
     vec3 inside=mix(vec3(.055,.067,.109),vec3(.111,.16,.15),variation);
     float lateral=dot(v,vec3(n.z,0,-n.x));
     float behind=paint.x-lateral*.13;
+    vec2 room=vec2(paint.x,paint.y)-vec2(lateral,.48*v.y)*.45/max(.48,dot(v,n));
     if(kind==frosted || (kind==privacy && uv.y<.46)) inside=vec3(.36,.44,.47);
     if(kind==curtain || kind==balcony_door) {
         float folds=.74+.1*sin(behind*57.0)+.07*sin(behind*32.0);
@@ -62,17 +65,35 @@ vec3 glazing(vec3 frame, vec3 n, vec3 v, int kind) {
     // The lower pane retains the darker room colour at street level.
     float skyline=.09+.044*sin(lateral*14.0)+.049*sin(floor(lateral*9.0)*2.1);
     float horizon=smoothstep(skyline-.038,skyline+.041,-v.y);
-    vec3 reflected=mix(skyHorizon*.27,skyColor(reflect(-v,n)),horizon);
+    vec3 reflected=mix(skyHorizon*vec3(.21,.32,.41),skyColor(reflect(-v,n)),horizon);
+    reflected*=.69+.31*smoothstep(.02,.07,abs(fract(lateral*8.)-.5));
     float night=1.-smoothstep(.20,.49,luminance(skyHorizon));
     vec2 address=vec2(floor(paint.x)+71.*floor(dot(position.xz,n.xz)*.28),
                       floor(position.y*.38+.21)+11.*floor(dot(position.xz,vec2(n.z,-n.x))*.21));
     float occupant=hashWeather(address);
     float lit=night*smoothstep(.58,.68,occupant);
-    if(kind==display)lit=night*.88;
+    if(shop) lit=night;
     if(kind==frosted || kind==privacy)lit*=.67;
-    vec3 lamp=mix(vec3(.97,.64,.27),vec3(.92,.86,.69),smoothstep(.76,.97,occupant));
-    inside=mix(inside*(.34+.66*luminance(skyHorizon)),lamp*(.72+.28*variation),lit);
-    vec3 col=mix(inside,reflected,.20+.13*horizon+.42*fresnel);
+    vec3 lamp=mix(vec3(1.,.63,.285),vec3(1.,.86,.64),smoothstep(.76,.97,occupant));
+    float depth=.58+.42*variation;
+    if(shop) {
+        float shelf=rule(room.y-.31,.016,px.y);
+        float slot=room.x*10.;
+        float goods=hashWeather(vec2(floor(slot),floor(dot(position.xz,n.xz))));
+        float top=.335+.134*goods;
+        float width=.38-.19*smoothstep(top-.035,top-.021,room.y);
+        float item=rule(fract(slot)-.5,width,px.x*10.)*step(.31,room.y)*(1.-smoothstep(top-px.y,top+px.y,room.y));
+        float silhouette=max(shelf,max(item*.81,1.-smoothstep(.20,.24,room.y)));
+        silhouette=mix(silhouette,.24, smoothstep(.02,.07,px.x));
+        float mullion=repeatLine(room.x*.67,.049);
+        float strip=rule(room.y-.84,.019,px.y)*step(.15,fract(room.x*.76));
+        depth=(.42+.51*smoothstep(.12,.77,room.y)+.08*variation)
+              *(1.-.75*silhouette)*(1.-.71*mullion)+strip*.72;
+        inside=vec3(.39,.258,.16)*depth+vec3(.065,.079,.084);
+        lamp=kind==display ? vec3(1.,.84,.56) : vec3(1.,.63,.29);
+    }
+    inside=mix(inside*(.34+.66*luminance(skyHorizon)),lamp*depth,lit);
+    vec3 col=mix(inside,reflected,.22+.17*horizon+.42*fresnel);
     col*=.51+.49*smoothstep(.03,.25,1.0-uv.y);
     float jamb=rule(x,.034,px.x);
     float rail=rule(y,kind==display ? .052:.038,px.y);
@@ -89,7 +110,8 @@ vec3 glazing(vec3 frame, vec3 n, vec3 v, int kind) {
         rail=max(rail,rule(uv.y,.14,px.y));
     }
     float glint=rule(x-.022,.003,px.x)+rule(y-.023,.004,px.y);
-    return mix(linearRGB(col),frame+.116*glint,max(jamb,rail));
+    vec3 light=linearRGB(col)*(1.+lit*(shop?1.12:.45));
+    return mix(light,frame+.116*glint,max(jamb,rail));
 }
 
 void main() {
@@ -116,14 +138,22 @@ void main() {
     } else if(kind>=wall && kind<=concrete) {
         float y=position.y;
         base*=.62+.38*smoothstep(0,.66,paint.y);
-        float grain=fract(52.982*fract(dot(position,vec3(3.21,6.35,7.77))));
-        base*=1.0+.031*(grain-.5)*(1.0-smoothstep(.002,.016,fwidth(y)));
+        vec2 panel=vec2(dot(position.xz,vec2(n.z,-n.x)),y);
+        float fleck=texture(grainMap,panel/4.).r-.5;
+        float weathering=texture(grainMap,panel/64.).r-.5;
+        base*=1.+.085*fleck+.064*weathering;
         if(kind==timber || kind==siding) {
             float line=y/(kind==timber ? .148 : .245);
             base*=1.0-.25*repeatLine(line,.046)+.10*repeatLine(line-.083,.025);
-            if(kind==timber) base*=.90+.06*sin(floor(line)*8.57);
+            if(kind==timber) {
+                float fibre=texture(grainMap,panel*vec2(.019,.37)).r-.5;
+                base*=vec3(1.08,.96,.85)*(.96+.085*sin(floor(line)*8.57)+.26*fibre);
+            }
         }
-        if(kind==concrete) base*=1.0-.12*repeatLine(y/.91,.01);
+        if(kind==concrete) {
+            float joint=max(repeatLine(y/.91,.01),repeatLine(panel.x/1.82,.006));
+            base*=vec3(.92,.958,.99)*(1.+.15*fleck+.10*weathering-.18*joint);
+        }
     } else if(kind==screen) {
         float slat=paint.x/.083;
         base*=.91-.58*repeatLine(slat,.095)+.24*repeatLine(slat-.16,.045);
@@ -145,9 +175,14 @@ void main() {
         base*=.87;
     } else if(kind==tile || kind==seam) {
         base=roofing(base,n,kind);
+        if(kind==tile) {
+            vec3 across=normalize(vec3(n.z,0,-n.x));
+            float u=dot(across,position)/.292;
+            n=normalize(n+across*.32*cos(6.283*u)*(1.-smoothstep(.15,.55,fwidth(u))));
+        }
     } else if(kind==metal) {
         base*=.76+.32*paint.y+.34*rule(paint.y-.87,.048,max(fwidth(paint.y),.0001));
-    } else if((kind>=glass && kind<=lattice) || kind==display || kind==privacy || kind==blinds || kind==balcony_door) {
+    } else if((kind>=glass && kind<=lattice) || kind==display || kind==shop_glass || kind==privacy || kind==blinds || kind==balcony_door) {
         finalColor=vec4(air(glazing(litSurface(base,n,position,eye,.62,.3,0.),n,v,kind)),1);
         return;
     } else if(kind==lacquer) {
@@ -190,7 +225,7 @@ void main() {
         if(paint.x>.74 && paint.x<.94 && paint.y>.72 && paint.y<.84) base*=.44;
     }
     float weatherable=(kind==tile || kind==seam || kind==roof || kind==plain || kind==concrete || kind==masonry || kind==blockwork || kind==rendered)?1.:.32;
-    float rough=(kind==metal || kind==seam || kind==lacquer)? .24 : (kind==tile?.56:.78);
+    float rough=kind==metal?.16:(kind==seam || kind==lacquer || kind==tile)?.36:.78;
     vec3 color=litSurface(base,n,position,eye,rough,weatherable,weatherable);
     if(kind==display || kind==signboard || kind==diamond || kind==sunrise) {
         float night=1.-smoothstep(.15,.47,luminance(skyHorizon));

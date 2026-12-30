@@ -50,7 +50,7 @@ vec3 skyColor(vec3 d) {
     float k=1.-exp(-4.4*h);
     vec3 c=mix(skyHorizon,skyZenith,k);
     float clear=(1.-climateVisual.x)*smoothstep(.1,.45,sunDirection.y);
-    c+=vec3(-.12,.054,.032)*clear*4.*k*(1.-k);
+    c+=vec3(-.10,.026,.032)*clear*4.*k*(1.-k);
     float s=max(dot(d,sunDirection),0.);
     float warm=pow(s,7.)*(.45+.55*exp(-max(0.,sunDirection.y)*2.8));
     c+=sqrt(sunlight*.025)*warm*vec3(1.,.72,.44);
@@ -98,8 +98,9 @@ vec3 litSurface(vec3 base,vec3 n,vec3 p,vec3 eye,float roughness,float wetRespon
         float gloss=pow(max(dot(n,h),0.),power);
         float fres=.04+(.105+.12*wet)*pow(1.-max(dot(n,v),0.),4.);
         vec3 reflected=linearRGB(skyColor(reflect(-v,n)));
-        result+=reflected*fres*(.07+.69*wet)*(1.-snow);
-        result+=incident*gloss*(1.-snow)*(.025+.15*wet);
+        float polish=1.-smoothstep(.14,.41,roughness);
+        result+=reflected*fres*(.07+.69*wet+.74*polish)*(1.-snow);
+        result+=incident*gloss*(1.-snow)*(.025+.15*wet+.37*polish);
     }
     return result;
 }
