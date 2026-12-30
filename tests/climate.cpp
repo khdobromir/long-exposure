@@ -224,6 +224,29 @@ int main() {
     solar_checks();
     clock_checks();
     season_and_weather_checks();
+    climate::System c(42);
+    c.set_weather_seconds(850);
+    climate::WeatherGrid grid;
+    expect(grid.update(c) && !grid.update(c),"Rebuild the regional texture only when due");
+    for (Vector2 p : {Vector2{100,-50}, {105,-58}, {100,-100}, {115,-101}}) {
+        const float u = p.x / 25 + 20, v = p.y / 25 + 20;
+        const int x = static_cast<int>(u), z = static_cast<int>(v);
+        const auto row = [&](int j) {
+            const auto index = static_cast<std::size_t>(j * grid.side + x);
+            return std::lerp(grid.cells[index].b / 255.f, grid.cells[index+1].b / 255.f,
+                             u-static_cast<float>(x));
+        };
+        const float wet = std::lerp(row(z),row(z+1),v-static_cast<float>(z));
+        expect(std::abs(wet-c.sample_weather(p).wetness)<.025f,"Local wetness through a weather front");
+    }
+    c.set_weather_seconds(850.2);
+    expect(!grid.update(c),"Stable grid between refreshes");
+    c.set_weather_seconds(850.25);
+    expect(grid.update(c),"Weather-time refresh");
+    c.set_seed(305);
+    expect(grid.update(c),"Seed change refresh");
+    c.set_season_day(20);
+    expect(grid.update(c),"Season change refresh");
     std::printf("Climate checks: %d, failures: %d\n",cases,failures);
     return failures==0 ? 0 : 1;
 }

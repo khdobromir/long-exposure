@@ -3,7 +3,7 @@ uniform vec3 sunDirection, sunlight, ambientLight, skyZenith, skyHorizon, fogCol
 uniform vec4 climateVisual; // cloud, surface wetness, snow cover, wind
 uniform float fogDensity, cloudSeconds, sceneExposure;
 uniform bool regionalEnabled, shadowsEnabled;
-uniform vec4 weatherCells[49]; // fixed 7 x 7 Z-major grid, world coordinates [-450,450] m
+uniform sampler2D weatherMap; // cloud, fog, wetness, snow cover
 uniform mat4 worldToShadow;
 uniform sampler2D shadowMap;
 
@@ -18,12 +18,9 @@ vec3 linearRGB(vec3 c) { return pow(max(c,vec3(0)),vec3(2.2)); }
 
 vec4 localClimate(vec2 p) {
     if(!regionalEnabled) return vec4(climateVisual.x,0.,climateVisual.y,climateVisual.z);
-    vec2 grid=clamp((p+450.)/150.,vec2(0),vec2(5.9999));
-    ivec2 i=ivec2(floor(grid));
-    vec2 f=fract(grid);
-    int index=i.x+i.y*7;
-    return mix(mix(weatherCells[index],weatherCells[index+1],f.x),
-               mix(weatherCells[index+7],weatherCells[index+8],f.x),f.y);
+    // Texel centres, including the endpoints at -500 m and +500 m.
+    vec2 size=vec2(textureSize(weatherMap,0));
+    return texture(weatherMap,vec2(.5)+(p/1000.)*((size-1.)/size));
 }
 
 float cloudAttenuation(float cloud) {

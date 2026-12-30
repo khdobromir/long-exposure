@@ -215,6 +215,24 @@ Sample System::sample(Vector2 district_xz) const noexcept {
     return {sample_solar(),sample_weather(district_xz),sample_season()};
 }
 
+bool WeatherGrid::update(const System& system) {
+    if (system.seed() == seed_ && system.season_day() == season_ &&
+        std::abs(system.weather_seconds() - seconds_) < .25) return false;
+    const auto channel = [](float x) { return static_cast<unsigned char>(saturate(x) * 255.f + .5f); };
+    const auto position = [](int i) { return -500.f + 1000.f * static_cast<float>(i) / (side - 1); };
+    for (int z = 0; z < side; ++z) {
+        for (int x = 0; x < side; ++x) {
+            const auto w = system.sample_weather({position(x), position(z)});
+            cells[static_cast<std::size_t>(z * side + x)] =
+                {channel(w.cloud), channel(w.fog), channel(w.wetness), channel(w.snow_cover)};
+        }
+    }
+    seed_ = system.seed();
+    season_ = system.season_day();
+    seconds_ = system.weather_seconds();
+    return true;
+}
+
 Lighting lighting(const Sample& sample,double weather_seconds) noexcept {
     const auto& solar=sample.solar;
     const auto& weather=sample.weather;

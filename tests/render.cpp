@@ -1,4 +1,6 @@
 #include "scene.hpp"
+#include "climate.hpp"
+#include "life.hpp"
 #include "vegetation.hpp"
 
 #include <cstdio>
@@ -254,6 +256,52 @@ bool check_buildings() {
     return scene.field().architecture() && scene.seed() == 43 && sample().a;
 }
 
+// Feed known packed occlusion and wetness into the actual actor material.
+// Isolate the meshes so a change in the background cannot pass this check.
+bool check_receivers(const life::System& city, const life::Renderer& renderer) {
+    Color occluded{0,0,0,255}, wet{0,0,255,0};
+    const auto texture = [](Color& color) {
+        return LoadTextureFromImage({&color,1,1,1,PIXELFORMAT_UNCOMPRESSED_R8G8B8A8});
+    };
+    const auto shadow = texture(occluded), weather = texture(wet);
+    Matrix centered{};
+    centered.m15 = 1.f;
+    bool ok = true;
+    for (auto kind : {life::Kind::tram, life::Kind::walker}) {
+        const auto actors = city.actors();
+        const auto it = std::ranges::find(actors,kind,&life::Actor::kind);
+        if (it == actors.end()) { ok = false; break; }
+        const auto p = it->position;
+        const View view{{p.x,p.y + (kind == life::Kind::tram ? 1.6f : .9f),p.z + 4},0,0,36};
+        const auto measure = [&](LightingMaps maps) {
+            BeginDrawing();
+            ClearBackground(BLACK);
+            BeginMode3D({view.position,view.position+view.direction(),{0,1,0},view.fov,CAMERA_PERSPECTIVE});
+            Lighting light;
+            light.sun_direction = {0,.6f,.8f};
+            light.cloud_cover = 0;
+            renderer.draw(city,view,light,true,maps);
+            EndMode3D();
+            Image frame = LoadImageFromScreen();
+            EndDrawing();
+            int sum = 0;
+            for (int y = -24; y <= 24; ++y)
+                for (int x = -6; x <= 6; ++x) {
+                    const auto c = GetImageColor(frame, frame.width/2+x, frame.height/2+y);
+                    sum += c.r+c.g+c.b;
+                }
+            UnloadImage(frame);
+            return sum;
+        };
+        const int sun = measure({}), shade = measure({{},shadow,centered}), rain = measure({weather,{},{}});
+        std::printf("Actor %d sunlight %d shade %d wet %d\n",static_cast<int>(kind),sun,shade,rain);
+        ok &= sun > shade && sun != rain;
+    }
+    UnloadTexture(shadow);
+    UnloadTexture(weather);
+    return ok;
+}
+
 bool check_coast() {
     TerrainScene scene(Scene::coast);
     if (!scene.rebuild(42) || !scene.field().architecture() || !scene.field().coastal()) return false;
@@ -267,6 +315,29 @@ bool check_coast() {
         UnloadImage(frame);
         return color;
     };
+    // Exercise actual storm particles over roofs and in the shop passage.
+    climate::System climate(42);
+    climate.set_day_rate(0);
+    life::System life;
+    life.rebuild(scene.field(), scene.graph(), 42);
+    life::Renderer actors;
+    if (!actors.valid() || !check_receivers(life, actors)) return false;
+    TerrainDisplay storm;
+    storm.weather = &climate;
+    storm.life = &life;
+    storm.life_renderer = &actors;
+    for (View view : {View{{-73.1598f,28.6625f,12.2873f},31.618f,-11,50},
+                      View{{5.7f,3.65f,-185},0,0,50}}) {
+        climate.set_weather_seconds(view.position.z < 0 ? 10 : 6580);
+        const auto local = climate.sample({view.position.x,view.position.z});
+        if (local.weather.rain < .25f) return false;
+        BeginDrawing();
+        scene.draw(view,storm,climate::lighting(local,climate.weather_seconds()));
+        Image wet = LoadImageFromScreen();
+        EndDrawing();
+        if (!IsImageValid(wet)) return false;
+        UnloadImage(wet);
+    }
     const auto* planting = scene.field().plants();
     if (!planting || planting->plants.empty()) return false;
     const auto& tree = *std::ranges::max_element(planting->plants, {}, &vegetation::Plant::height);

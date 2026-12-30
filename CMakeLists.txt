@@ -61,7 +61,7 @@ add_library(geography STATIC src/terrain.cpp src/coast.cpp src/region.cpp src/te
     src/routing.cpp src/road_geometry.cpp src/roads.cpp src/road_surface.cpp src/streets.cpp src/stairs.cpp
     src/land.cpp src/parcels.cpp src/terraces.cpp src/parcel_mesh.cpp src/buildings.cpp src/building_mesh.cpp
     src/facades.cpp src/boundaries.cpp src/infrastructure.cpp src/utility_mesh.cpp
-    src/plant_mesh.cpp src/vegetation.cpp src/life.cpp src/transformation.cpp)
+    src/plant_mesh.cpp src/vegetation.cpp src/life.cpp src/lighting.cpp src/transformation.cpp)
 le_defaults(geography)
 target_link_libraries(geography PUBLIC raylib)
 set(scene_sources src/scene.cpp src/exploration.cpp src/district.cpp src/climate.cpp

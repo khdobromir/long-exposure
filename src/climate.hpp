@@ -2,6 +2,7 @@
 
 #include "lighting.hpp"
 
+#include <array>
 #include <cstdint>
 #include <raylib.h>
 
@@ -77,6 +78,17 @@ private:
     double season_day_{default_season_day};
     double day_rate_{default_day_rate};
     double weather_seconds_{};
+};
+
+// RGBA8 texel centres span the district and flight corridor, including both endpoints.
+struct WeatherGrid {
+    static constexpr int side = 41;
+    std::array<Color, side * side> cells{};
+    bool update(const System& system);
+
+private:
+    double seconds_{-1}, season_{-1};
+    std::uint32_t seed_{};
 };
 
 // Convert the same physical/weather sample into the shared material contract.

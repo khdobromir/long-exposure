@@ -309,7 +309,7 @@ void System::rebuild(const terrain::Field& field, const roads::Graph& graph, ter
         candidates.push_back({id, priority + random01(key) * .75f + near * .24f});
     }
     std::ranges::stable_sort(candidates, {}, &Candidate::rank);
-    std::size_t walkers = std::ranges::count_if(actors_, [](const Actor& a) { return a.kind == Kind::walker; });
+    auto walkers = std::ranges::count_if(actors_, [](const Actor& a) { return a.kind == Kind::walker; });
     for (const auto candidate : candidates) {
         if (walkers >= 13) break;
         const auto& edge = graph.edges[candidate.id];
@@ -720,7 +720,8 @@ struct Renderer::State {
     std::array<Mesh,2> trams{};
     std::array<std::array<Mesh,poses+1>,4> walkers{};
     Mesh ferry{}, tram_shadow{}, walker_shadow{}, wake{};
-    std::array<int,15> uniforms{};
+    Illumination illumination;
+    int eye{-1}, coast{-1}, active_end{-1}, overlay_mode{-1};
     bool good{};
     State() {
         const auto dir = std::filesystem::path(GetApplicationDirectory()) / "assets" / "shaders";
@@ -728,13 +729,16 @@ struct Renderer::State {
         if (!FileExists(vert.c_str()) || !FileExists(frag.c_str())) return;
         material=LoadMaterialDefault();
         material.shader=LoadShader(vert.c_str(),frag.c_str());
-        if (!IsShaderValid(material.shader)) return;
-        constexpr const char* names[]{"eye","sunDirection","sunlight","ambientLight","skyZenith",
-            "skyHorizon","fogColor","climateVisual","fogDensity","sceneExposure","coastal",
-            "regionalEnabled","shadowsEnabled","activeEnd","overlayMode"};
-        for (std::size_t i=0;i<uniforms.size();++i)
-            uniforms[i]=GetShaderLocation(material.shader,names[i]);
-        if (uniforms[0] < 0 || uniforms[13] < 0) return;
+        const auto shader = material.shader;
+        if (!IsShaderValid(shader) || shader.id == rlGetShaderIdDefault()) return;
+        illumination.bind(shader);
+        eye = GetShaderLocation(shader, "eye");
+        coast = GetShaderLocation(shader, "coastal");
+        active_end = GetShaderLocation(shader, "activeEnd");
+        overlay_mode = GetShaderLocation(shader, "overlayMode");
+        if (eye < 0 || coast < 0 || active_end < 0 || overlay_mode < 0 ||
+            shader.locs[SHADER_LOC_MAP_ROUGHNESS] < 0 || shader.locs[SHADER_LOC_MAP_EMISSION] < 0 ||
+            illumination.shadow_transform < 0) return;
         for (std::size_t i=0;i<trams.size();++i) trams[i]=wagon(i==0);
         for (unsigned style=0;style<walkers.size();++style) {
             for (unsigned pose=0;pose<poses;++pose)
@@ -754,32 +758,26 @@ struct Renderer::State {
         if (material.maps) UnloadMaterial(material);
     }
 
-    void uniform(std::size_t i,const void* value,int kind) const {
-        if (uniforms[i]>=0) SetShaderValue(material.shader,uniforms[i],value,kind);
-    }
 };
 
-Renderer::Renderer() : state_(std::make_unique<State>()) {}
+Renderer::Renderer() : state_(std::make_unique<State>()) {
+    if (!valid()) TraceLog(LOG_ERROR, "Actor renderer unavailable. Check assets/shaders/life.vert, "
+                           "life.frag and the OpenGL mesh upload log.");
+}
 Renderer::~Renderer() = default;
 bool Renderer::valid() const { return state_ && state_->good; }
 
-void Renderer::draw(const System& system,const View& view,const Lighting& l,bool coastal) const {
+void Renderer::draw(const System& system,const View& view,const Lighting& l,bool coastal,
+                    const LightingMaps& maps) const {
     if (!valid()) return;
     const auto& s=*state_;
-    s.uniform(0,&view.position,SHADER_UNIFORM_VEC3);
-    s.uniform(1,&l.sun_direction,SHADER_UNIFORM_VEC3);
-    s.uniform(2,&l.sunlight,SHADER_UNIFORM_VEC3);
-    s.uniform(3,&l.ambient,SHADER_UNIFORM_VEC3);
-    s.uniform(4,&l.sky_zenith,SHADER_UNIFORM_VEC3);
-    s.uniform(5,&l.sky_horizon,SHADER_UNIFORM_VEC3);
-    s.uniform(6,&l.fog_color,SHADER_UNIFORM_VEC3);
-    const Vector4 weather{l.cloud_cover,l.wetness,l.snow,l.wind};
-    s.uniform(7,&weather,SHADER_UNIFORM_VEC4);
-    s.uniform(8,&l.fog_density,SHADER_UNIFORM_FLOAT);
-    s.uniform(9,&l.exposure,SHADER_UNIFORM_FLOAT);
+    const auto shader=s.material.shader;
+    s.illumination.apply(l, maps);
+    s.material.maps[MATERIAL_MAP_ROUGHNESS].texture = maps.weather;
+    s.material.maps[MATERIAL_MAP_EMISSION].texture = maps.shadow;
     const int c=coastal, off=0;
-    s.uniform(10,&c,SHADER_UNIFORM_INT);
-    s.uniform(11,&off,SHADER_UNIFORM_INT);s.uniform(12,&off,SHADER_UNIFORM_INT);
+    SetShaderValue(shader,s.eye,&view.position,SHADER_UNIFORM_VEC3);
+    SetShaderValue(shader,s.coast,&c,SHADER_UNIFORM_INT);
     const float yaw=view.yaw*pi/180.f, pitch=view.pitch*pi/180.f;
     const Vector3 forward{std::sin(yaw)*std::cos(pitch),std::sin(pitch),
                           -std::cos(yaw)*std::cos(pitch)};
@@ -798,10 +796,10 @@ void Renderer::draw(const System& system,const View& view,const Lighting& l,bool
                 s.walkers[actor.style%4][Vector3LengthSqr(actor.velocity)>.012f ?
                     static_cast<unsigned>(std::floor(actor.gait*static_cast<float>(poses)))%poses : poses];
         const int end=actor.forward ? 1 : -1;
-        s.uniform(13,&end,SHADER_UNIFORM_INT);
+        SetShaderValue(shader,s.active_end,&end,SHADER_UNIFORM_INT);
         if (distance < (actor.kind==Kind::walker ? 65.f : 420.f)) {
             const int overlay=actor.kind==Kind::ferry ? 2 : 1;
-            s.uniform(14,&overlay,SHADER_UNIFORM_INT);
+            SetShaderValue(shader,s.overlay_mode,&overlay,SHADER_UNIFORM_INT);
             rlDisableDepthMask();
             const auto p=actor.position+Vector3{0,actor.kind==Kind::ferry?.048f:.026f,0};
             const auto& patch=actor.kind==Kind::ferry ? s.wake :
@@ -810,10 +808,12 @@ void Renderer::draw(const System& system,const View& view,const Lighting& l,bool
                                                      MatrixTranslate(p.x,p.y,p.z)));
             rlEnableDepthMask();
         }
-        s.uniform(14,&off,SHADER_UNIFORM_INT);
+        SetShaderValue(shader,s.overlay_mode,&off,SHADER_UNIFORM_INT);
         const auto pos=actor.position + Vector3{0,actor.kind==Kind::walker ? .022f : 0.f,0};
         DrawMesh(mesh,s.material,MatrixMultiply(MatrixRotateY(actor.yaw*pi/180.f),
                                               MatrixTranslate(pos.x,pos.y,pos.z)));
     }
+    s.material.maps[MATERIAL_MAP_ROUGHNESS].texture = {};
+    s.material.maps[MATERIAL_MAP_EMISSION].texture = {};
 }
 } // namespace life

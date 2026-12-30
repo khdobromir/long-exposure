@@ -1,6 +1,7 @@
 #pragma once
 
 #include <raylib.h>
+#include <array>
 
 // All directions point from a surface towards its light source (Y up).
 // Sunlight/ambient are linear irradiance factors; sky and fog are display RGB
@@ -22,4 +23,19 @@ struct Lighting {
     float wind{0.38f}; // normalised gust sea ripples / cloud motion
     float exposure{1.0f}; // positive scene-linear exposure multiplier on illuminated surfaces
     bool cast_shadows{true}; // optional low-load mode; all materials/ambient/weather remain
+};
+
+// Borrowed for a draw. Empty handles select uniform weather or unshadowed light.
+struct LightingMaps {
+    Texture2D weather{}, shadow{};
+    Matrix transform{};
+};
+
+struct Illumination {
+    Shader shader{};
+    std::array<int, 7> colors{};
+    int weather{-1}, fog{-1}, time{-1}, exposure{-1}, blossom{-1}, region{-1},
+        shadow_enabled{-1}, shadow_transform{-1};
+    void bind(Shader source);
+    void apply(const Lighting& light, const LightingMaps& maps) const;
 };

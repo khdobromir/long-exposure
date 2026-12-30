@@ -461,6 +461,7 @@ int main(int argc, char** argv) {
         life.rebuild(terrain_scene->field(), terrain_scene->graph(), terrain_scene->seed());
         life_seed = terrain_scene->seed();
         life_renderer.emplace();
+        if (!life_renderer->valid()) return EXIT_FAILURE;
         display.life = &life;
         display.life_renderer = &*life_renderer;
         change_renderer.emplace();

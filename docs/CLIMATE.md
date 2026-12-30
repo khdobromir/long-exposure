@@ -88,8 +88,7 @@ Sampling the actual −200..200 m district on a 10 m grid produces 245 points
 with cloud cover below 0.25 and 184 points with rain intensity above 0.5 out of
 1,681 at the same instant. Weather second 3350 offers another divided field.
 These counts verify spatial coexistence in the model, not the artistic
-quality or visibility of every shower. The regional renderer may use a
-coarser weather lattice; evaluation against the player view is separate.
+quality or visibility of every shower. The [regional texture](LIGHTING.md) interpolates four weather channels at 25 m spacing. Sound and precipitation sample the continuous field directly.
 
 `Season` also provides blossom, green, autumn, cold-season potential,
 foliage tint and density. These are inputs to representation. Root positions,

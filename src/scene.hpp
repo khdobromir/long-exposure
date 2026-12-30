@@ -2,7 +2,7 @@
 
 #include "scene_state.hpp"
 #include "transformation_render.hpp"
-#include "lighting.hpp"
+#include "climate.hpp"
 #include "district.hpp"
 #include "road_surface.hpp"
 #include "options.hpp"
@@ -169,20 +169,8 @@ private:
                     buildings::Batch* architecture = nullptr);
     };
 
-    static constexpr int weather_grid_side = 7;
-    using WeatherGrid = std::array<Vector4, weather_grid_side * weather_grid_side>;
-    mutable WeatherGrid weather_grid_{};
-    mutable double grid_seconds_{-1.0}, grid_season_{-1.0};
-    mutable std::uint32_t grid_seed_{};
-    struct Illumination {
-        Shader shader{};
-        std::array<int, 7> colors{};
-        int weather{-1}, fog{-1}, time{-1}, exposure{-1}, blossom{-1}, region{-1}, cells{-1},
-            shadow_enabled{-1}, shadow_transform{-1};
-        void bind(Shader source);
-        void apply(const Lighting& light, const WeatherGrid& grid, bool regional,
-                   Matrix shadow_matrix, bool shadows) const;
-    };
+    mutable climate::WeatherGrid weather_grid_;
+    Texture2D weather_texture_{};
     void update_shadows(const View& view, const Lighting& lighting,
                         const transformation::Renderer* transformations, bool first_sample) const;
     static constexpr int shadow_resolution = 2048;

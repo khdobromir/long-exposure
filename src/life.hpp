@@ -77,7 +77,7 @@ public:
     Renderer& operator=(const Renderer&) = delete;
     [[nodiscard]] bool valid() const;
     void draw(const System& system, const View& view, const Lighting& lighting,
-              bool coastal) const;
+              bool coastal, const LightingMaps& maps) const;
 
 private:
     struct State;

@@ -119,50 +119,6 @@ void CityScene::draw(const View& view) const {
     EndMode3D();
 }
 
-void TerrainScene::Illumination::bind(Shader source) {
-    shader = source;
-    constexpr const char* names[]{"sunDirection","sunlight","ambientLight","skyZenith",
-                                  "skyHorizon","fogColor","foliageTint"};
-    for (std::size_t i = 0; i < colors.size(); ++i)
-        colors[i] = GetShaderLocation(shader, names[i]);
-    weather = GetShaderLocation(shader, "climateVisual");
-    fog = GetShaderLocation(shader, "fogDensity");
-    time = GetShaderLocation(shader, "cloudSeconds");
-    exposure = GetShaderLocation(shader, "sceneExposure");
-    blossom = GetShaderLocation(shader, "seasonBlossom");
-    region = GetShaderLocation(shader, "regionalEnabled");
-    cells = GetShaderLocation(shader, "weatherCells[0]");
-    shadow_enabled = GetShaderLocation(shader, "shadowsEnabled");
-    shadow_transform = GetShaderLocation(shader, "worldToShadow");
-    // DrawMesh binds this explicit map slot, not a per-frame dynamic texture unit.
-    shader.locs[SHADER_LOC_MAP_EMISSION] = GetShaderLocation(shader, "shadowMap");
-}
-
-void TerrainScene::Illumination::apply(const Lighting& light, const WeatherGrid& grid,
-                                        bool regional, Matrix transform, bool shadows) const {
-    if (!shader.id) return;
-    const auto set = [&](int location, const void* value, int type) {
-        if (location >= 0) SetShaderValue(shader, location, value, type);
-    };
-    const std::array values{light.sun_direction, light.sunlight, light.ambient, light.sky_zenith,
-                            light.sky_horizon, light.fog_color, light.foliage_tint};
-    for (std::size_t i = 0; i < colors.size(); ++i)
-        set(colors[i], &values[i], SHADER_UNIFORM_VEC3);
-    const Vector4 weather_values{light.cloud_cover, light.wetness, light.snow, light.wind};
-    set(weather, &weather_values, SHADER_UNIFORM_VEC4);
-    set(fog, &light.fog_density, SHADER_UNIFORM_FLOAT);
-    set(time, &light.cloud_seconds, SHADER_UNIFORM_FLOAT);
-    set(exposure, &light.exposure, SHADER_UNIFORM_FLOAT);
-    set(blossom, &light.blossom, SHADER_UNIFORM_FLOAT);
-    const int has_grid = regional, cast = shadows;
-    set(region, &has_grid, SHADER_UNIFORM_INT);
-    set(shadow_enabled, &cast, SHADER_UNIFORM_INT);
-    if (regional && cells >= 0)
-        SetShaderValueV(shader, cells, grid.data(), SHADER_UNIFORM_VEC4, static_cast<int>(grid.size()));
-    if (shadows && shadow_transform >= 0)
-        SetShaderValueMatrix(shader, shadow_transform, transform);
-}
-
 TerrainScene::TerrainScene(Scene scene) : material_(LoadMaterialDefault()), scene_(scene) {
     material_.shader = load_shader("terrain.frag", "terrain.vert");
     if (!IsShaderValid(material_.shader) || material_.shader.id == rlGetShaderIdDefault()) return;
@@ -176,6 +132,13 @@ TerrainScene::TerrainScene(Scene scene) : material_(LoadMaterialDefault()), scen
     crossings_ = GetShaderLocation(material_.shader, "crossings");
     planted_ = GetShaderLocation(material_.shader, "planted");
     terrain_light_.bind(material_.shader);
+    weather_texture_ = LoadTextureFromImage({weather_grid_.cells.data(), climate::WeatherGrid::side,
+        climate::WeatherGrid::side, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8});
+    if (IsTextureValid(weather_texture_)) {
+        SetTextureFilter(weather_texture_, TEXTURE_FILTER_BILINEAR);
+        SetTextureWrap(weather_texture_, TEXTURE_WRAP_CLAMP);
+    } else TraceLog(LOG_WARNING, "Regional weather texture unavailable, using observer conditions");
+    material_.maps[MATERIAL_MAP_ROUGHNESS].texture = weather_texture_;
     if (built_scene()) {
         auto leaves = vegetation::leaves();
         foliage_ = LoadMaterialDefault();
@@ -209,6 +172,8 @@ TerrainScene::TerrainScene(Scene scene) : material_(LoadMaterialDefault()), scen
         wire_coast_ = GetShaderLocation(wire_.shader, "coastal");
         viewport_ = GetShaderLocation(wire_.shader, "viewport");
         wire_light_.bind(wire_.shader);
+        for (auto* receiver : {&architecture_, &foliage_, &wire_})
+            receiver->maps[MATERIAL_MAP_ROUGHNESS].texture = weather_texture_;
         // Optional cached real directional shadow pass. A missing/unsupported
         // target degrades to the same diffuse/ambient lighting, not a bad frame.
         shadow_material_ = LoadMaterialDefault();
@@ -240,14 +205,19 @@ TerrainScene::TerrainScene(Scene scene) : material_(LoadMaterialDefault()), scen
     sky_eye_ = GetShaderLocation(sky_, "eye");
     sky_light_.bind(sky_);
     sea_light_.bind(sea_.shader);
+    sea_.maps[MATERIAL_MAP_ROUGHNESS].texture = weather_texture_;
     if (IsRenderTextureValid(shadow_target_))
         sea_.maps[MATERIAL_MAP_EMISSION].texture = shadow_target_.texture;
 }
 
 TerrainScene::~TerrainScene() {
-    // All participating materials borrow the same shadow texture.
-    for (auto* material : {&material_, &architecture_, &foliage_, &sea_})
-        if (material->maps) material->maps[MATERIAL_MAP_EMISSION].texture = {};
+    // Detach borrowed textures before raylib destroys the receiver materials.
+    for (auto* receiver : {&material_, &architecture_, &foliage_, &wire_, &sea_}) {
+        if (!receiver->maps) continue;
+        receiver->maps[MATERIAL_MAP_EMISSION].texture = {};
+        receiver->maps[MATERIAL_MAP_ROUGHNESS].texture = {};
+    }
+    if (weather_texture_.id) UnloadTexture(weather_texture_);
     if (shadow_material_.maps) {
         shadow_material_.maps[MATERIAL_MAP_DIFFUSE].texture = {};
         UnloadMaterial(shadow_material_);
@@ -897,29 +867,15 @@ void TerrainScene::draw(const View& view, TerrainDisplay display, const Lighting
     if (want_shadows && rlGetActiveFramebuffer() == 0)
         update_shadows(view, lighting, display.transformations, false);
     const bool cast = want_shadows && shadow_ready_;
-    // Sample the weather field across the district, not just beneath the camera.
-    // These are view-independent world locations sampled once for all materials.
-    const bool regional = photographic && display.weather != nullptr;
-    // Weather fronts evolve far more slowly than a frame. Cache their 150m
-    // sampling lattice for 1/4 s, but refresh immediately after seed/season jumps.
-    if (regional && (std::abs(display.weather->weather_seconds() - grid_seconds_) >= .25 ||
-                     std::abs(display.weather->season_day() - grid_season_) >= .05 ||
-                     display.weather->seed() != grid_seed_)) {
-        for (int z = 0; z < weather_grid_side; ++z)
-            for (int x = 0; x < weather_grid_side; ++x) {
-                const auto weather = display.weather->sample_weather(
-                    {-450.f+150.f*static_cast<float>(x),-450.f+150.f*static_cast<float>(z)});
-                weather_grid_[static_cast<std::size_t>(z*weather_grid_side+x)] =
-                    {weather.cloud,weather.fog,weather.wetness,weather.snow_cover};
-            }
-        grid_seconds_ = display.weather->weather_seconds();
-        grid_season_ = display.weather->season_day();
-        grid_seed_ = display.weather->seed();
-    }
+    const bool regional = photographic && display.weather && weather_texture_.id;
+    if (regional && weather_grid_.update(*display.weather))
+        UpdateTexture(weather_texture_, weather_grid_.cells.data());
+    const LightingMaps maps{regional ? weather_texture_ : Texture2D{},
+                            cast ? shadow_target_.texture : Texture2D{}, shadow_transform_};
     const Lighting neutral{};
     const Lighting& visual = photographic ? lighting : neutral;
     const auto illuminate = [&](const Illumination& binding) {
-        binding.apply(visual,weather_grid_,regional,shadow_transform_,cast);
+        binding.apply(visual, maps);
     };
     illuminate(terrain_light_);
     if (built_scene()) { illuminate(building_light_); illuminate(foliage_light_); illuminate(wire_light_); }
@@ -941,6 +897,7 @@ void TerrainScene::draw(const View& view, TerrainDisplay display, const Lighting
         SetShaderValue(sky_, sky_up_, &up, SHADER_UNIFORM_VEC3);
         SetShaderValue(sky_, sky_eye_, &view.position, SHADER_UNIFORM_VEC3);
         BeginShaderMode(sky_);
+        if (regional) SetShaderValueTexture(sky_, sky_.locs[SHADER_LOC_MAP_ROUGHNESS], weather_texture_);
         DrawRectangle(0, 0, canvas_width, canvas_height, WHITE);
         EndShaderMode();
     } else {
@@ -1023,7 +980,7 @@ void TerrainScene::draw(const View& view, TerrainDisplay display, const Lighting
         DrawMesh(water_.front().mesh, sea_, MatrixIdentity());
     }
     if (photographic && field().architecture() && !preview() && display.life && display.life_renderer)
-        display.life_renderer->draw(*display.life, view, lighting, coast != 0);
+        display.life_renderer->draw(*display.life, view, lighting, coast != 0, maps);
     if (planted) {
         SetShaderValue(foliage_.shader, foliage_eye_, &view.position, SHADER_UNIFORM_VEC3);
         SetShaderValue(foliage_.shader, foliage_coast_, &coast, SHADER_UNIFORM_INT);

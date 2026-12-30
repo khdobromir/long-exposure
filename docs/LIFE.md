@@ -57,10 +57,11 @@ glazing; reversible head/tail light intensity; 16 gait poses plus idle for
 four restrained outfits; faceted shaped hull, cabin, rail and marine lights.
 The same shared GLSL lighting/fog/exposure code is used as the static city.
 Near actors get a small alpha-faded local contact patch or launch foam. These
-are deliberate soft approximations; moving subjects do **not** participate in
-the large cached architecture shadow map or have individual reflected scenes.
-They use the supplied local environmental light rather than a new per-actor
-weather simulation. The renderer builds one set of GPU meshes once, releases
+remain soft approximations. Moving subjects receive static scene shadows
+and sample regional conditions at their world positions. They contribute
+no casters to the atlas. Turning shadows off retains local weather and sunlight.
+The actor material borrows the same textures as buildings for the duration of a
+draw. Broken actor shaders or meshes stop startup with a diagnostic. The renderer builds one set of GPU meshes once, releases
 them before window shutdown, culls distant/off-frame subjects and submits
 only one opaque mesh plus at most one simple low-poly overlay per visible
 actor. No per-frame mesh uploads or moving actor allocation are needed.
