@@ -11,6 +11,7 @@ out vec4 finalColor;
 
 @FINISHES@
 @MASONRY@
+#define URBAN
 @LIGHTING@
 vec3 air(vec3 color) { return atmospheric(color,position,eye,coastal); }
 
@@ -67,7 +68,7 @@ vec3 glazing(vec3 frame, vec3 n, vec3 v, int kind) {
     float horizon=smoothstep(skyline-.038,skyline+.041,-v.y);
     vec3 reflected=mix(skyHorizon*vec3(.21,.32,.41),skyColor(reflect(-v,n)),horizon);
     reflected*=.69+.31*smoothstep(.02,.07,abs(fract(lateral*8.)-.5));
-    float night=1.-smoothstep(.20,.49,luminance(skyHorizon));
+    float night=nightLight();
     vec2 address=vec2(floor(paint.x)+71.*floor(dot(position.xz,n.xz)*.28),
                       floor(position.y*.38+.21)+11.*floor(dot(position.xz,vec2(n.z,-n.x))*.21));
     float occupant=hashWeather(address);
@@ -227,10 +228,8 @@ void main() {
     float weatherable=(kind==tile || kind==seam || kind==roof || kind==plain || kind==concrete || kind==masonry || kind==blockwork || kind==rendered)?1.:.32;
     float rough=kind==metal?.16:(kind==seam || kind==lacquer || kind==tile)?.36:.78;
     vec3 color=litSurface(base,n,position,eye,rough,weatherable,weatherable);
-    if(kind==display || kind==signboard || kind==diamond || kind==sunrise) {
-        float night=1.-smoothstep(.15,.47,luminance(skyHorizon));
-        float lease=smoothstep(.20,.43,hashWeather(floor(position.xz*.16)));
-        color+=linearRGB(base)*vec3(1.7,1.33,.91)*night*lease;
-    }
+    if(kind==signboard || kind==diamond || kind==sunrise)
+        color+=linearRGB(base)*vec3(1.62,1.21,.86)*nightLight();
+    if(kind==luminaire) color+=vec3(3.2,3.5,4.)*nightLight();
     finalColor=vec4(air(color),1);
 }

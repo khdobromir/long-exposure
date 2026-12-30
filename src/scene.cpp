@@ -18,6 +18,57 @@
 #include <random>
 
 namespace {
+// Four lights per four-metre cell, packed as pairs of RGBA32F texels.
+constexpr int light_side = 112, light_slots = 4;
+struct Emitter {
+    Vector4 source; // world centre and power
+    Vector4 shape;  // outward XZ, half width, colour temperature
+};
+using LightCell = std::array<Emitter, light_slots>;
+static_assert(sizeof(LightCell) == light_slots * 8 * sizeof(float));
+
+void index_lights(std::vector<LightCell>& cells, const std::vector<buildings::Batch>& batches) {
+    using buildings::Finish;
+    for (const auto& batch : batches) {
+        const auto& mesh = batch.surface;
+        for (std::size_t i = 0; i + 3 < batch.colors.size(); ++i) {
+            const auto finish = static_cast<Finish>(batch.colors[i].a);
+            const bool pane = finish == Finish::display || finish == Finish::shop_glass;
+            const bool pole = finish == Finish::luminaire;
+            if (!pole && !pane && finish != Finish::signboard && finish != Finish::diamond &&
+                finish != Finish::sunrise) continue;
+            // Each of these finishes is a quad. Use only the underside of a street lamp.
+            const auto k = 3 * i;
+            i += 3;
+            if (pole && mesh.normals[k + 1] > -.9f) continue;
+            const Vector2 out{mesh.normals[k], mesh.normals[k + 2]};
+            const auto& p = mesh.positions;
+            const Vector3 a{p[k], p[k+1], p[k+2]}, b{p[k+6], p[k+7], p[k+8]};
+            const auto center = (a + b) * .5f;
+            const float width = std::hypot(a.x - b.x, a.z - b.z);
+            if (!pole && !pane && width < .5f) continue;
+            const float power = pole ? 14.f : pane ? std::min(width, 3.f) * 2.2f : 1.6f;
+            const float tint = pole ? 1.f : finish == Finish::display ? .48f : 0.f;
+            const Emitter emitter{{center.x, center.y, center.z, power}, {out.x, out.y, width*.5f, tint}};
+            const int cx = static_cast<int>(std::floor(center.x/4)) + light_side/2;
+            const int cz = static_cast<int>(std::floor(center.z/4)) + light_side/2;
+            for (int z = std::max(0, cz-3); z <= std::min(cz+3, light_side-1); ++z) {
+                for (int x = std::max(0, cx-3); x <= std::min(cx+3, light_side-1); ++x) {
+                    const Vector2 at{static_cast<float>(x-light_side/2)*4+2, static_cast<float>(z-light_side/2)*4+2};
+                    const auto score = [&](const Emitter& e) {
+                        const Vector2 d = at - Vector2{e.source.x, e.source.z};
+                        const float front = d.x*e.shape.x + d.y*e.shape.y;
+                        return front < -3.f ? 0.f : e.source.w / (4.f + Vector2LengthSqr(d));
+                    };
+                    auto& cell = cells[static_cast<std::size_t>(z*light_side+x)];
+                    auto weakest = std::ranges::min_element(cell, {}, score);
+                    if (score(emitter) > score(*weakest)) *weakest = emitter;
+                }
+            }
+        }
+    }
+}
+
 Shader load_shader(const char* fragment_name, const char* vertex_name = "reference.vert") {
     const auto dir = std::filesystem::path(GetApplicationDirectory()) / "assets" / "shaders";
     const auto vertex = (dir / vertex_name).string();
@@ -182,6 +233,12 @@ TerrainScene::TerrainScene(Scene scene) : material_(LoadMaterialDefault()), scen
         building_coast_ = GetShaderLocation(shader, "coastal");
         building_light_.bind(shader);
         architecture_.maps[MATERIAL_MAP_NORMAL].texture = detail;
+        auto& lights = material_.maps[MATERIAL_MAP_OCCLUSION].texture;
+        constexpr int width = light_side * light_slots * 2;
+        constexpr int format = PIXELFORMAT_UNCOMPRESSED_R32G32B32A32;
+        lights = {rlLoadTexture(nullptr, width, light_side, format, 1), width, light_side, 1, format};
+        if (!IsTextureValid(lights)) return;
+        architecture_.maps[MATERIAL_MAP_OCCLUSION].texture = lights;
         shader.locs[SHADER_LOC_MAP_NORMAL] = GetShaderLocation(shader, "grainMap");
         wire_ = LoadMaterialDefault();
         wire_.shader = load_shader("wire.frag", "wire.vert");
@@ -247,6 +304,7 @@ TerrainScene::~TerrainScene() {
     if (foliage_.maps) UnloadMaterial(foliage_);
     if (wire_.maps) UnloadMaterial(wire_);
     if (architecture_.maps) {
+        architecture_.maps[MATERIAL_MAP_OCCLUSION].texture = {};
         architecture_.maps[MATERIAL_MAP_NORMAL].texture = {};
         UnloadMaterial(architecture_);
     }
@@ -389,7 +447,7 @@ bool TerrainScene::rebuild(terrain::Seed seed) try {
     if (eye_ < 0 || mode_ < 0 || contours_ < 0 || range_ < 0 || road_mode_ < 0 || parcel_mode_ < 0)
         return false;
     if (built_scene() &&
-        (building_eye_ < 0 || building_coast_ < 0 || wire_eye_ < 0 || wire_coast_ < 0 || viewport_ < 0 ||
+        (!material_.maps[MATERIAL_MAP_OCCLUSION].texture.id || building_eye_ < 0 || building_coast_ < 0 || wire_eye_ < 0 || wire_coast_ < 0 || viewport_ < 0 ||
          planted_ < 0 || foliage_eye_ < 0 || foliage_coast_ < 0))
         return false;
     if (scene_ == Scene::coast && (coastal_ < 0 || crossings_ < 0 || sea_eye_ < 0 || time_ < 0 ||
@@ -475,6 +533,12 @@ bool TerrainScene::rebuild(terrain::Seed seed) try {
         local_plants = vegetation::mesh(planting->plants);
         shade = vegetation::shade(planting->plants, next.grid());
         forest = vegetation::woodland(region.land, seed);
+    }
+    std::vector<LightCell> lights;
+    if (built_scene()) {
+        lights.resize(light_side * light_side);
+        index_lights(lights, architecture);
+        index_lights(lights, utilities.hardware);
     }
     next.show_plants(!bare_);
     next.show_buildings(!preview_ && !plots_only_);
@@ -564,6 +628,7 @@ bool TerrainScene::rebuild(terrain::Seed seed) try {
         if (current.id != rlGetTextureIdDefault()) UnloadTexture(current);
         current = mask;
     }
+    if (!lights.empty()) UpdateTexture(material_.maps[MATERIAL_MAP_OCCLUSION].texture, lights.data());
     timing.upload = (GetTime() - upload) * 1000;
     // Commit only a complete replacement. Local parts release the previous VAOs.
     plants_.swap(plants);
@@ -906,8 +971,20 @@ void TerrainScene::draw(const View& view, TerrainDisplay display, const Lighting
         if (weather_grid_.update(*display.weather))
             UpdateTexture(weather_texture_, weather_grid_.cells.data());
     }
-    const LightingMaps maps{regional ? weather_texture_ : Texture2D{},
+    LightingMaps maps{regional ? weather_texture_ : Texture2D{},
                             cast ? shadow_target_.texture : Texture2D{}, shadow_transform_};
+    if (photographic && field().architecture() && !preview()) {
+        maps.shopfronts = detailed_;
+        if (display.life && display.life_renderer) {
+            for (const auto& actor : display.life->actors()) {
+                if (actor.kind != life::Kind::tram || !actor.visible) continue;
+                // The two level tracks run along X. The body keeps +X forward at both termini.
+                maps.trams[maps.tram_count++] = {actor.position.x, actor.position.y, actor.position.z,
+                                                 actor.forward ? 1.f : -1.f};
+                if (maps.tram_count == maps.trams.size()) break;
+            }
+        }
+    }
     const Lighting neutral{};
     const Lighting& visual = photographic ? lighting : neutral;
     const auto illuminate = [&](const Illumination& binding) {

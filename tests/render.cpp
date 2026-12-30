@@ -338,6 +338,31 @@ bool check_coast() {
         if (!IsImageValid(wet)) return false;
         UnloadImage(wet);
     }
+    // Aim at the pavement, away from the luminous faces themselves.
+    climate.set_hour(21.2);
+    climate.set_season_day(188);
+    climate.set_weather_seconds(195);
+    const auto pavement = [&](View v, TerrainDisplay display) {
+        const auto local = climate.sample({v.position.x, v.position.z});
+        BeginDrawing();
+        scene.draw(v, display, climate::lighting(local, climate.weather_seconds()));
+        auto image = LoadImageFromScreen();
+        EndDrawing();
+        const auto pixel = GetImageColor(image, image.width/2, image.height/2);
+        UnloadImage(image);
+        return pixel;
+    };
+    TerrainDisplay quiet;
+    quiet.weather = &climate;
+    const View track{{6.5f,3.65f,-170.38f},0,-87,40};
+    const auto beam = pavement(track, storm), empty = pavement(track, quiet);
+    const View shop{{3,3.65f,-180},0,-73,40};
+    const auto spill = pavement(shop, quiet);
+    scene.toggle_detail();
+    const auto closed = pavement(shop, quiet);
+    scene.toggle_detail();
+    std::printf("Pavement red channel, tram %d/%d and shop %d/%d\n", beam.r, empty.r, spill.r, closed.r);
+    if (beam.r < empty.r+24 || spill.r < closed.r+24 || spill.r <= spill.b) return false;
     const auto* planting = scene.field().plants();
     if (!planting || planting->plants.empty()) return false;
     const auto& tree = *std::ranges::max_element(planting->plants, {}, &vegetation::Plant::height);

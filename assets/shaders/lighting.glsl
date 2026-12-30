@@ -74,9 +74,92 @@ vec3 atmospheric(vec3 color,vec3 p,vec3 eye,bool coast) {
     if(coast)a=mix(a,1.,smoothstep(5000.,7800.,d));
     return outputLight(mix(color,linearRGB(farAir),a));
 }
+float nightLight() { return 1.-smoothstep(.17,.53,luminance(skyHorizon)); }
+
+#ifdef URBAN
+uniform sampler2D lightGrid;
+uniform bool shopfronts;
+uniform int tramCount;
+uniform vec4 trams[2];
+
+// A rough horizontal reflector sees an elongated lobe in the source direction.
+float streak(vec3 d,vec3 ray,float width,float spread) {
+    float along=dot(d.xz,ray.xz);
+    float lateral=abs(dot(d.xz,vec2(ray.z,-ray.x)));
+    float across=max(0.,lateral-width)/(spread*(.64+.115*max(0.,along)));
+    float rise=(d.y-ray.y*along)/(.48+.19*abs(along)+.26*max(0.,d.y));
+    float radius=1.+across*across+rise*rise;
+    return smoothstep(-.1,.9,along)*smoothstep(0.,.45,d.y)/(radius*radius);
+}
+
+vec3 streetLight(vec3 p,vec3 n,vec3 diffuse,vec3 eye,float wet,float rough) {
+    vec3 sum=vec3(0),glint=vec3(0);
+    float film=smoothstep(.04,.65,wet)*smoothstep(.76,.98,n.y);
+    vec3 ray=(p-eye)/max(.01,length(p.xz-eye.xz));
+    ray.y=-ray.y;
+    float spread=.17+.38*rough;
+    if(film>0.) {
+        vec2 uv=p.xz*vec2(.045,.126);
+        float ripples=texture(grainMap,uv).r-.5;
+        float pools=texture(grainMap,p.xz/48.).r;
+        film*=smoothstep(.07,.82,pools+1.12*ripples)*(.38+1.22/(1.+ray.y*ray.y*6.));
+        ray.y+=.14*ripples;
+    }
+    ivec2 cell=ivec2(floor(p.xz*.25))+textureSize(lightGrid,0).y/2;
+    if(shopfronts && min(cell.x,cell.y)>=0 && max(cell.x,cell.y)<textureSize(lightGrid,0).y) {
+        for(int i=0;i<4;i++) {
+            ivec2 uv=ivec2(cell.x*8+2*i,cell.y);
+            vec4 source=texelFetch(lightGrid,uv,0);
+            vec3 d=source.xyz-p;
+            float r2=dot(d,d);
+            if(source.w==0. || r2>121.) continue;
+            vec4 shape=texelFetch(lightGrid,uv+ivec2(1,0),0);
+            bool pole=shape.w>.9;
+            float front=-dot(d.xz,shape.xy);
+            float facing=pole ? smoothstep(.5,3.,d.y) : smoothstep(-.16,.22,front);
+            if(!pole) facing*=1.-smoothstep(shape.z+1.,shape.z+3.6,max(0.,length(d.xz)-.87*front));
+            vec3 lamp=mix(vec3(1.,.405,.103),vec3(.76,.81,1.),shape.w);
+            if(film>0.) {
+                float extent=shape.z*abs(dot(ray.xz,shape.xy));
+                float reach=1.-smoothstep(26.,121.,r2);
+                glint+=lamp*facing*reach*streak(d,ray,.64*extent,spread)*1.13;
+            }
+            vec2 across=vec2(shape.y,-shape.x);
+            d.xz+=shape.xy*.53-across*clamp(dot(across,d.xz),-shape.z,shape.z);
+            float ndl=max(0.,dot(n,d))*inversesqrt(.15+dot(d,d));
+            float falloff=(1.-smoothstep(pole?30.:7.,pole?121.:54.,r2))/(2.+r2);
+            sum+=lamp*source.w*facing*falloff*ndl;
+        }
+    }
+    for(int i=0;i<tramCount;i++) {
+        vec4 car=trams[i];
+        vec3 d=car.xyz+vec3(car.w*5.345,1.12,0)-p;
+        float ahead=-d.x*car.w;
+        if(ahead<0. || ahead>19. || abs(d.z)>6.) continue;
+        if(film>0.) {
+            float pair=streak(d+vec3(0,0,.63),ray,.09,spread*.72)
+                      +streak(d-vec3(0,0,.63),ray,.09,spread*.72);
+            glint+=vec3(1.,.60,.23)*pair*2.7*(1.-smoothstep(3.,6.,abs(d.z)))*(1.-smoothstep(10.,19.,ahead));
+        }
+        float cone=smoothstep(.0,.84,ahead)*(1.-smoothstep(.75,1.75,abs(d.z)/(.77+.15*ahead)));
+        cone*=smoothstep(-.52,.36,d.y)*(1.-smoothstep(11.,19.,ahead));
+        float r2=dot(d,d);
+        float ndl=max(0.,dot(n,d))*inversesqrt(.03+r2);
+        sum+=vec3(1.,.76,.42)*cone*ndl*46./(5.+r2);
+    }
+    return sum*diffuse+glint*film;
+}
+#endif
+
 vec3 litSurface(vec3 base,vec3 n,vec3 p,vec3 eye,float roughness,float wetResponse,float snowResponse) {
     vec4 weather=localClimate(p.xz);
     float wet=weather.z*wetResponse;
+#ifdef URBAN
+    if(wet>.015 && n.y>.62) {
+        float puddle=texture(grainMap,p.xz/66.).r;
+        wet=clamp(wet*(.71+.63*puddle),0.,1.);
+    }
+#endif
     float snow=weather.w*snowResponse*smoothstep(.48,.92,n.y);
     // Wet surfaces darken and gain selective, glossy reflections rather than
     // reflecting the entire world as mirrored objects.
@@ -90,6 +173,11 @@ vec3 litSurface(vec3 base,vec3 n,vec3 p,vec3 eye,float roughness,float wetRespon
     vec3 bounced=ambientLight*sky*(.91+.14*n.x-.08*n.z);
     bounced+=vec3(1.,.61,.34)*(1.-n.y)*(.046*sunlight.g+.006);
     vec3 result=diffuse*(bounced+incident*ns);
+#ifdef URBAN
+    float night=nightLight();
+    if(night>0. && (shopfronts || tramCount>0) && distance(eye,p)<110.)
+        result+=streetLight(p,n,diffuse,eye,wet*(1.-snow),roughness)*night*(1.-smoothstep(76.,110.,distance(eye,p)));
+#endif
     if(wet>.015 || roughness<.40) {
         vec3 v=normalize(eye-p);
         vec3 h=normalize(v+sunDirection);

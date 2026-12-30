@@ -20,6 +20,7 @@ uniform int roadMode;
 uniform bool coastal;
 uniform vec2 crossings;
 
+#define URBAN
 @LIGHTING@
 vec3 air(vec3 color) { return atmospheric(color,position,eye,coastal); }
 
@@ -71,6 +72,7 @@ vec3 streets(vec3 ground, float sun, vec3 n) {
         return mix(ground, road, cover);
     }
 
+    if(cover==0.) return ground;
     float residential = 1.0 - smoothstep(-1.0, 1.5, max(bands.x, bands.y));
     vec3 asphalt = mix(vec3(0.29, 0.33, 0.37), vec3(0.34, 0.37, 0.39), residential);
     vec3 slab = vec3(0.65, 0.67, 0.66);
@@ -325,8 +327,11 @@ void main() {
     }
     float height = (position.y - elevations.x) / max(0.001, elevations.y - elevations.x);
     float sun = max(dot(n, normalize(vec3(-0.88, 0.52, -0.37))), 0.0);
+    // Skip earth and private paving only where a public surface fully covers both.
+    bool covered=roadMode==0 && max(max(bands.x,max(bands.y,bands.z)),max(localInset.x,localInset.y))>.56;
     vec3 color;
-    if (mode == 0) {
+    if (mode==0 && covered) color=vec3(0);
+    else if (mode == 0) {
         vec3 base = mix(vec3(0.44, 0.54, 0.52), vec3(0.63, 0.68, 0.57), height);
         color = (coastal || planted) ? hillside(n) : air(litSurface(base,n,position,eye,.91,.2,.91));
     } else if (mode == 1) {
@@ -342,11 +347,14 @@ void main() {
         color = n * 0.5 + 0.5;
     }
     // Private approaches are part of the ground beneath every public surface.
-    if (parcelMode >= 0 && mode == 0 && roadMode <= 0 && roadMode != -3) {
+    if (!covered && parcelMode >= 0 && mode == 0 && roadMode <= 0 && roadMode != -3) {
         float path = texture(texture0,position.xz/vec2(textureSize(texture0,0))+0.5).b;
         float pixel = max(0.018, fwidth(path));
         float pathCover=smoothstep(0.44-pixel,0.44+pixel,path);
-        if(pathCover>.0001) color = mix(color,air(litSurface(vec3(.57,.56,.52),n,position,eye,.79,.8,.76)),pathCover);
+        if(pathCover>.0001) {
+            vec3 paving=vec3(.57,.56,.52)*(.87+.26*texture(grainMap,position.xz/4.).r);
+            color=mix(color,air(litSurface(paving,n,position,eye,.79,.8,.76)),pathCover);
+        }
     }
     if (mode == 4) {
         float delta = roadMode < 0 ? 0.0 : grading.x;
@@ -358,7 +366,7 @@ void main() {
         color *= 0.73;
     }
     if (coastal && mode==0 && roadMode<=0) {
-        if(position.z < -180.0 && position.z >= -200.0)
+        if(position.z < -180.0 && position.z >= -200.0 && approach()>0.)
             color = mix(color,air(litSurface(quayWalk(),n,position,eye,.78,.85,.7)),approach());
         // The coastal road bends around the last sheds to its terminal.
         float run = abs(position.x)-200.0;

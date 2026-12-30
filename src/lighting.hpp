@@ -30,6 +30,9 @@ struct Lighting {
 struct LightingMaps {
     Texture2D weather{}, shadow{};
     Matrix transform{};
+    bool shopfronts{};
+    std::array<Vector4, 2> trams{};
+    std::size_t tram_count{};
 };
 
 struct Illumination {
@@ -37,6 +40,7 @@ struct Illumination {
     std::array<int, 7> colors{};
     int weather{-1}, fog{-1}, time{-1}, exposure{-1}, blossom{-1}, region{-1},
         linear_output{-1}, shadow_enabled{-1}, shadow_transform{-1};
+    int shopfronts{-1}, trams{-1}, tram_count{-1};
     void bind(Shader source);
     void apply(const Lighting& light, const LightingMaps& maps) const;
 };

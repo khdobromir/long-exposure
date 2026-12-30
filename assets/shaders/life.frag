@@ -16,7 +16,7 @@ void main() {
         return;
     }
     vec3 n=normalize(normal);
-    float night=1.0-smoothstep(.15,.55,luminance(skyHorizon));
+    float night=nightLight();
     int finish=int(round(finishColor.a*255.));
     vec3 base=finishColor.rgb;
     vec3 value=litSurface(base,n,position,eye,.60,.54,.04);

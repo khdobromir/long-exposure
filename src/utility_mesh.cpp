@@ -58,12 +58,13 @@ struct Meshes {
         }
     }
     void bar(Vector3 a, Vector3 b, float r, Color color) { tube(a, b, r, r, color, 5); }
-    void box(Vector3 center, Vector3 axis, float length, float width, float height, Color color) {
+    void box(Vector3 center, Vector3 axis, float length, float width, float height, Color color,
+             Finish finish = Finish::plain) {
         auto& batch = reserve(24);
         const auto along = axis * (length / 2);
         const auto across = Vector3CrossProduct(up, axis) * (width / 2);
         const auto rise = up * (height / 2);
-        color.a = static_cast<unsigned char>(Finish::plain);
+        color.a = static_cast<unsigned char>(finish);
         const auto pair = [&](Vector3 d, Vector3 x, Vector3 y) {
             for (float sign : {-1.f, 1.f}) {
                 const int start = static_cast<int>(batch.colors.size());
@@ -118,7 +119,7 @@ struct Meshes {
         bar(s.at(h + .32f, reach * .74f), s.at(h + .32f, reach), .043f, iron);
         if (avenue) bar(s.at(h - .42f), s.at(h + .21f, reach * .49f), .034f, iron);
         box(s.at(h + .32f, reach), f, avenue ? .85f : .58f, avenue ? .36f : .25f, .125f, iron);
-        box(s.at(h + .232f, reach + .04f), f, avenue ? .69f : .46f, avenue ? .3f : .21f, .065f, light);
+        box(s.at(h + .232f, reach + .04f), f, avenue ? .69f : .46f, avenue ? .3f : .21f, .065f, light, Finish::luminaire);
         tube(s.at(h - .075f), s.at(h + .075f), s.radius + .009f, s.radius + .009f, iron, 9);
     }
 

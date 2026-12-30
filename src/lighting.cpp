@@ -13,6 +13,10 @@ void Illumination::bind(Shader source) {
     blossom = GetShaderLocation(shader, "seasonBlossom");
     region = GetShaderLocation(shader, "regionalEnabled");
     shader.locs[SHADER_LOC_MAP_ROUGHNESS] = GetShaderLocation(shader, "weatherMap");
+    shopfronts = GetShaderLocation(shader, "shopfronts");
+    trams = GetShaderLocation(shader, "trams[0]");
+    tram_count = GetShaderLocation(shader, "tramCount");
+    shader.locs[SHADER_LOC_MAP_OCCLUSION] = GetShaderLocation(shader, "lightGrid");
     linear_output = GetShaderLocation(shader, "linearOutput");
     shadow_enabled = GetShaderLocation(shader, "shadowsEnabled");
     shadow_transform = GetShaderLocation(shader, "worldToShadow");
@@ -36,6 +40,10 @@ void Illumination::apply(const Lighting& light, const LightingMaps& maps) const 
     set(exposure, &light.exposure, SHADER_UNIFORM_FLOAT);
     set(blossom, &light.blossom, SHADER_UNIFORM_FLOAT);
     const int has_grid = maps.weather.id != 0, cast = maps.shadow.id != 0;
+    const int shops = maps.shopfronts, count = static_cast<int>(maps.tram_count);
+    set(shopfronts, &shops, SHADER_UNIFORM_INT);
+    set(tram_count, &count, SHADER_UNIFORM_INT);
+    if (count && trams >= 0) SetShaderValueV(shader, trams, maps.trams.data(), SHADER_UNIFORM_VEC4, count);
     const int linear = light.linear_output;
     set(linear_output, &linear, SHADER_UNIFORM_INT);
     set(region, &has_grid, SHADER_UNIFORM_INT);
