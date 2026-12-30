@@ -90,12 +90,17 @@ bool write_metadata(const std::filesystem::path& file, const Saved& info, const 
 }
 } // namespace
 
-Camera::~Camera() { release(); }
+Camera::~Camera() {
+    release();
+    dispose(integrate_);
+    dispose(present_);
+}
 
 void Camera::enter() {
     if (active()) return;
     state_ = State::composing;
     message_.clear();
+    if (!prepare_shaders()) message_ = "Camera shaders unavailable. Check assets/shaders.";
 }
 
 void Camera::leave() {
@@ -106,7 +111,11 @@ void Camera::leave() {
 
 void Camera::cancel() {
     if (!active()) return;
-    release();
+    if (inside_scene_) {
+        EndTextureMode();
+        inside_scene_ = false;
+    }
+    saved_ = false;
     state_ = State::composing;
     message_.clear();
 }
@@ -121,21 +130,38 @@ void Camera::change_iso(int steps) {
                                       static_cast<int>(iso_values.size()) - 1);
 }
 
+bool Camera::prepare_shaders() {
+    if (integrate_.id && present_.id) return true;
+    integrate_ = shader("photo_accumulate.frag");
+    present_ = shader("photo_present.frag");
+    if (!integrate_.id || !present_.id) {
+        dispose(integrate_);
+        dispose(present_);
+        return false;
+    }
+    old_location_ = GetShaderLocation(integrate_, "previousLight");
+    weight_location_ = GetShaderLocation(integrate_, "sampleWeight");
+    elapsed_location_ = GetShaderLocation(present_, "elapsed");
+    gain_location_ = GetShaderLocation(present_, "sensorGain");
+    if (old_location_ < 0 || weight_location_ < 0 || elapsed_location_ < 0 || gain_location_ < 0) {
+        dispose(integrate_);
+        dispose(present_);
+        return false;
+    }
+    return true;
+}
+
 bool Camera::allocate() {
     // GetRenderWidth/Height are physical drawable pixels (not logical HiDPI size).
     const int w = GetRenderWidth(), h = GetRenderHeight();
     if (w <= 0 || h <= 0) return false;
     const double scale = std::min({1.0, 1920.0 / w, 1080.0 / h});
-    width_ = std::max(1, static_cast<int>(std::lround(static_cast<double>(w) * scale)));
-    height_ = std::max(1, static_cast<int>(std::lround(static_cast<double>(h) * scale)));
-    integrate_ = shader("photo_accumulate.frag");
-    present_ = shader("photo_present.frag");
-    if (!integrate_.id || !present_.id) return false;
-    old_location_ = GetShaderLocation(integrate_, "previousLight");
-    weight_location_ = GetShaderLocation(integrate_, "sampleWeight");
-    elapsed_location_ = GetShaderLocation(present_, "elapsed");
-    gain_location_ = GetShaderLocation(present_, "sensorGain");
-    if (old_location_ < 0 || weight_location_ < 0 || elapsed_location_ < 0 || gain_location_ < 0) return false;
+    const int width = std::max(1, static_cast<int>(std::lround(static_cast<double>(w) * scale)));
+    const int height = std::max(1, static_cast<int>(std::lround(static_cast<double>(h) * scale)));
+    if (scene_.id && width_ == width && height_ == height) return true;
+    release();
+    width_ = width;
+    height_ = height;
     // Source is a float color+depth target; integration has no depth and uses
     // two 32-bit float targets to avoid the rounding drift of 8-bit averaging.
     scene_ = LoadRenderTextureEx(width_, height_, PIXELFORMAT_UNCOMPRESSED_R16G16B16A16);
@@ -146,12 +172,7 @@ bool Camera::allocate() {
         !buffers_[1].id || !final_.id) return false;
     SetTextureFilter(scene_.texture, TEXTURE_FILTER_POINT);
     SetTextureWrap(scene_.texture, TEXTURE_WRAP_CLAMP);
-    // A black integral is explicitly initialized; untouched texture memory is
-    // never sampled. All subsequent destination pixels are fully overwritten.
-    BeginTextureMode(buffers_[0]);
-    ClearBackground(BLACK);
-    EndTextureMode();
-    head_ = 0;
+    SetTextureFilter(final_.texture, TEXTURE_FILTER_BILINEAR);
     return true;
 }
 
@@ -164,8 +185,6 @@ void Camera::release() {
     dispose(buffers_[0]);
     dispose(buffers_[1]);
     dispose(final_);
-    dispose(integrate_);
-    dispose(present_);
     width_ = height_ = 0;
     head_ = 0;
     saved_ = false;
@@ -174,12 +193,18 @@ void Camera::release() {
 bool Camera::start(const View& view, std::uint32_t seed, const climate::Sample& at, double weather_seconds,
                    bool dynamic_lighting) {
     if (!composing()) return false;
-    release();
+    if (!prepare_shaders()) return false;
     if (!allocate()) {
         release();
         message_ = "Camera could not allocate its floating-point targets.";
         return false;
     }
+    // Clear just the initial integral. The other targets are fully overwritten.
+    BeginTextureMode(buffers_[0]);
+    ClearBackground(BLACK);
+    EndTextureMode();
+    head_ = 0;
+    saved_ = false;
     pose_ = view;
     seed_ = seed;
     surroundings_ = at;
@@ -218,13 +243,6 @@ void Camera::end_scene(float real_frame_seconds) {
     if (exposure_.complete()) {
         bake_review();
         state_ = State::review;
-        // The review keeps only its single lossless 8-bit texture. All large
-        // accumulation resources are destroyed immediately, before navigation.
-        dispose(scene_);
-        dispose(buffers_[0]);
-        dispose(buffers_[1]);
-        dispose(integrate_);
-        dispose(present_);
         draw_review();
     } else if (exposure_.samples == 0u) {
         draw_texture(scene_.texture);
@@ -248,7 +266,6 @@ void Camera::bake_review() {
     fullscreen(buffers_[head_].texture);
     EndShaderMode();
     EndTextureMode();
-    SetTextureFilter(final_.texture, TEXTURE_FILTER_BILINEAR);
 }
 
 void Camera::draw_texture(Texture2D texture) const {

@@ -44,7 +44,7 @@ public:
     [[nodiscard]] const std::string& message() const { return message_; }
 
     // Start from the current actual render size, capped to 1920x1080 while
-    // preserving aspect. A scene target is allocated only when taking a shot.
+    // preserving aspect. Compatible targets live until leaving the viewfinder.
     [[nodiscard]] bool start(const View&, std::uint32_t seed, const climate::Sample&,
                              double weather_seconds, bool dynamic_lighting = true);
     // Called inside BeginDrawing/EndDrawing. No nested shadow rendering or
@@ -73,6 +73,7 @@ private:
     Shader integrate_{}, present_{};
     int old_location_{-1}, weight_location_{-1}, elapsed_location_{-1}, gain_location_{-1};
 
+    bool prepare_shaders();
     [[nodiscard]] bool allocate();
     void release();
     void draw_texture(Texture2D) const;
