@@ -499,6 +499,9 @@ int main(int argc, char** argv) {
         if (photo_failed) TraceLog(LOG_WARNING, "Could not save photograph and metadata");
         photo_notice_until = same_review ? 0 : GetTime() + 3;
     };
+    // Drain queued absolute cursor entry and initial resize before GLFW switches
+    // to relative motion. XWayland can deliver both after scene construction.
+    if (capture) PollInputEvents();
     while (!WindowShouldClose()) {
         finish_photo(false);
         const bool minimized = IsWindowMinimized();
