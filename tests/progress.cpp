@@ -50,7 +50,8 @@ int main() {
     fs::create_directory(file.string()+".tmp");
     fs::create_directory(ages.string()+".tmp");
     progress.changes().set_elapsed(88);
-    progress.photograph(42,eye);
+    progress.hold_photo();
+    progress.finish_photo(eye);
     require(!progress.flush() && progress.unsaved(), "Failed writes retained");
     select(43);
     require(progress.visit(eye,false), "Independent seed");
@@ -77,6 +78,15 @@ int main() {
     restart.open_notes(spots);
     require(restart.notes()->photographed()==1 && restart.open_changes(field,{}) &&
             restart.changes().features().front().elapsed==88, "Restart agrees with memory");
+    select(50);
+    require(progress.visit(eye,false), "Visit before async export");
+    progress.hold_photo();
+    select(51);
+    require(progress.visit(eye,false), "Visit another seed before export completes");
+    progress.finish_photo(eye);
+    require(!progress.notes()->photographed(), "Never mark the new seed");
+    select(50);
+    require(progress.notes()->photographed()==1, "Late export updates its original seed");
     for (unsigned seed = 60; seed < 68; ++seed) {
         select(seed);
         fs::create_directory(journal::journal_file(seed).string()+".tmp");

@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <chrono>
+#include <fstream>
 
 namespace {
 void require(bool ok, const char* message) {
@@ -52,7 +53,9 @@ int main(int argc, char** argv) {
             ++tick;
         }
         require(camera.reviewing() && camera.samples() == 15u, "Quarter-second real integration");
-        const auto result = camera.save(output);
+        require(camera.save(output) && camera.saving(), "One export in flight");
+        require(!camera.save(output), "No duplicate while exporting");
+        const auto result = camera.finish_save(true);
         require(result.has_value(), "PNG+metadata export failed");
         require(std::filesystem::is_regular_file(result->image) && std::filesystem::is_regular_file(result->metadata),
                 "Both files are required");
@@ -72,9 +75,9 @@ int main(int argc, char** argv) {
             require(read(im, 56+k*18, 113).r < 5, "No fake interpolation/smearing of the light path");
         }
         UnloadImage(im);
-        require(!camera.save(output).has_value(), "One review cannot create duplicate photographs");
+        require(!camera.save(output), "One review cannot create duplicate photographs");
         camera.cancel();
-        require(camera.composing() && !camera.saved(), "Cancel releases capture and remains in viewfinder");
+        require(camera.composing() && !camera.saved(), "Cancel ends review and remains in viewfinder");
         // Unequal time intervals verify the integral, not just frame counting.
         camera.change_iso(1); // ISO 400, gain 2
         require(camera.start(view, 42, at, 0), "Repeat exposure can allocate fresh resources");
@@ -87,8 +90,19 @@ int main(int argc, char** argv) {
             EndDrawing();
         }
         require(camera.reviewing() && camera.samples() == 3u, "Irregular time-weighted exposure completed");
-        require(!camera.save({}).has_value() && !camera.saved(), "Empty destination cannot save in the working directory");
-        const auto unequal = camera.save(output);
+        require(!camera.save({}) && !camera.saved(), "Empty destination cannot save in the working directory");
+        const auto blocked = output / "blocked";
+        std::ofstream(blocked) << "file instead of directory";
+        require(camera.save(blocked) && !camera.finish_save(true) && !camera.saved(),
+                "Worker reports failed directory creation without losing review");
+        require(camera.save(output), "Retry failed export");
+        camera.leave();
+        camera.enter();
+        require(camera.start({{4,5,6}},305,at,12), "Another seed while saving");
+        const auto unequal = camera.finish_save(true);
+        require(unequal && unequal->seed == 42 && unequal->image != result->image &&
+                !camera.saved() && camera.capturing(), "Completion belongs to the old review");
+        camera.cancel();
         require(unequal.has_value(), "Second exposure export");
         im = LoadImage(unequal->image.string().c_str());
         const auto response = read(im, 180, 90);
@@ -102,9 +116,31 @@ int main(int argc, char** argv) {
         require(camera.start(view, 42, at, 0), "Repeat exposure can allocate fresh resources");
         camera.cancel();
         require(camera.composing(), "Cancel an in-progress exposure safely");
+        require(camera.start({{4,5,6}},305,at,12), "Last shot");
+        BeginDrawing();
+        require(camera.begin_scene(), "Last scene");
+        ClearBackground(RED);
+        camera.end_scene(.1f);
+        EndDrawing();
+        require(camera.save(output / "shutdown"), "Save on shutdown");
         camera.leave();
         require(!camera.active(), "Return to ordinary scene");
         std::printf("Photo GPU fixture passed: %s (%u samples)\n", result->image.string().c_str(), result->samples);
     }
+    unsigned files = 0;
+    for (const auto& entry : std::filesystem::directory_iterator(output / "shutdown" / "photographs")) {
+        ++files;
+        if (entry.path().extension() == ".json") {
+            std::ifstream in(entry.path());
+            const std::string text(std::istreambuf_iterator<char>(in), {});
+            require(text.contains("\"seed\": 305") && text.contains("[4,5,6]") &&
+                    text.contains("\"weather_seconds_at_open\": 12"), "Matching metadata");
+        } else {
+            auto image = LoadImage(entry.path().string().c_str());
+            require(IsImageValid(image) && read(image,2,2).r > 200, "Shutdown wrote final image");
+            UnloadImage(image);
+        }
+    }
+    require(files == 2, "Shutdown completes both outputs without temporary files");
     CloseWindow();
 }

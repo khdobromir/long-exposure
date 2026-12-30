@@ -1,5 +1,5 @@
 #include "ui_text.hpp"
-#include "photography.hpp"
+#include "photo_writer.hpp"
 
 #include <raylib.h>
 #include <rlgl.h>
@@ -7,10 +7,6 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
-#include <fstream>
-#include <iomanip>
-#include <locale>
-#include <system_error>
 
 namespace photography {
 namespace {
@@ -61,36 +57,10 @@ void fullscreen(Texture2D texture) {
     DrawTextureRec(texture, flipped(texture), {0.f, 0.f}, WHITE);
 }
 
-bool write_metadata(const std::filesystem::path& file, const Saved& info, const climate::Sample& at,
-                    double weather_time, bool dynamic_lighting) {
-    std::ofstream out(file, std::ios::binary | std::ios::trunc);
-    if (!out) return false;
-    out.imbue(std::locale::classic());
-    out << std::setprecision(12)
-        << "{\n  \"schema\": 1,\n  \"seed\": " << info.seed
-        << ",\n  \"pose\": {\"position_m\": [" << info.pose.position.x << ',' << info.pose.position.y << ','
-        << info.pose.position.z << "], \"yaw_deg\": " << info.pose.yaw << ", \"pitch_deg\": "
-        << info.pose.pitch << ", \"vertical_fov_deg\": " << info.pose.fov << "}"
-        << ",\n  \"shutter_seconds\": " << info.shutter_seconds
-        << ",\n  \"sampled_seconds\": " << info.sampled_seconds
-        << ",\n  \"samples\": " << info.samples << ",\n  \"iso\": " << info.iso
-        << ",\n  \"gain\": " << sensitivity(info.iso) << ",\n  \"shutter_compensation\": \"automatic neutral density\""
-        << ",\n  \"integration\": \"time-weighted linear display light\""
-        << ",\n  \"width\": " << info.width << ",\n  \"height\": " << info.height
-        << ",\n  \"jst_hour_at_open\": " << at.solar.hour
-        << ",\n  \"season_day_at_open\": " << at.season.day
-        << ",\n  \"dynamic_lighting\": " << (dynamic_lighting ? "true" : "false")
-        << ",\n  \"weather_seconds_at_open\": " << weather_time
-        << ",\n  \"weather_at_open\": {\"cloud\": " << at.weather.cloud << ", \"rain\": " << at.weather.rain
-        << ", \"snow\": " << at.weather.snow << ", \"wetness\": " << at.weather.wetness
-        << ", \"fog\": " << at.weather.fog << ", \"temperature_c\": " << at.weather.temperature
-        << ", \"wind_m_per_s_xz\": [" << at.weather.wind.x << ',' << at.weather.wind.y << "]}\n}\n";
-    out.close();
-    return static_cast<bool>(out);
-}
 } // namespace
 
 Camera::~Camera() {
+    if (saving()) static_cast<void>(finish_save(true));
     release();
     dispose(integrate_);
     dispose(present_);
@@ -104,12 +74,14 @@ void Camera::enter() {
 }
 
 void Camera::leave() {
+    saving_review_ = false;
     release();
     state_ = State::inactive;
     message_.clear();
 }
 
 void Camera::cancel() {
+    saving_review_ = false;
     if (!active()) return;
     if (inside_scene_) {
         EndTextureMode();
@@ -193,7 +165,10 @@ void Camera::release() {
 bool Camera::start(const View& view, std::uint32_t seed, const climate::Sample& at, double weather_seconds,
                    bool dynamic_lighting) {
     if (!composing()) return false;
-    if (!prepare_shaders()) return false;
+    if (!prepare_shaders()) {
+        message_ = "Camera shaders unavailable. Check assets/shaders.";
+        return false;
+    }
     if (!allocate()) {
         release();
         message_ = "Camera could not allocate its floating-point targets.";
@@ -305,7 +280,7 @@ void Camera::draw_overlay() const {
     }
     const int bar_y = std::max(0, h - 63);
     DrawRectangle(0, bar_y, w, 63, dark);
-    const char* status = reviewing() ? (saved_ ? "SAVED / REVIEW" : "REVIEW") : capturing() ? "EXPOSING" : "VIEWFINDER";
+    const char* status = saving_review_ ? "SAVING" : reviewing() ? (saved_ ? "SAVED / REVIEW" : "REVIEW") : capturing() ? "EXPOSING" : "VIEWFINDER";
     ui::text(status, 18, bar_y + 7, 17, ink);
     ui::text(TextFormat("%s    ISO %d    %s", shutter_labels[static_cast<std::size_t>(shutter_)], iso(),
                         capturing() || reviewing() ? TextFormat("%d x %d   %u samples", width_, height_, samples())
@@ -316,7 +291,7 @@ void Camera::draw_overlay() const {
         DrawRectangle(w - track - 18, bar_y + 16, track, 4, guide);
         DrawRectangle(w - track - 18, bar_y + 16, static_cast<int>(static_cast<float>(track) * progress()), 4, ink);
     }
-    const char* controls = reviewing() ? (saved_ ? "SPACE Recompose  |  F Exit" : "ENTER Save  |  SPACE Recompose  |  F Exit")
+    const char* controls = reviewing() ? (saved_ || saving() ? "SPACE Recompose  |  F Exit" : "ENTER Save  |  SPACE Recompose  |  F Exit")
         : capturing() ? "BACKSPACE Cancel  |  F Exit"
         : "UP/DOWN Shutter  |  LEFT/RIGHT ISO  |  SPACE Shoot  |  F Exit";
     int hint_size = 15;
@@ -335,73 +310,50 @@ void Camera::draw_overlay() const {
     }
 }
 
-std::optional<Saved> Camera::save(const std::filesystem::path& data_directory) {
-    if (!reviewing() || !final_.id || saved_) return {};
+bool Camera::save(const std::filesystem::path& data_directory) {
+    if (!reviewing() || !final_.id || saved_ || saving()) return false;
     if (data_directory.empty()) {
         message_ = "The application data directory is unavailable.";
-        return {};
+        return false;
     }
-    namespace fs = std::filesystem;
-    std::error_code error;
-    const auto dir = data_directory / "photographs";
-    fs::create_directories(dir, error);
-    if (error) {
-        message_ = "Could not create photographs directory.";
-        return {};
-    }
-    const auto timestamp = std::chrono::duration_cast<std::chrono::milliseconds>(
-        std::chrono::system_clock::now().time_since_epoch()).count();
-    fs::path png, json, temp_png, temp_json;
-    bool found = false;
-    for (unsigned attempt = 0; attempt < 1000u; ++attempt) {
-        const auto stem = "exposure-" + std::to_string(timestamp) + "-" + std::to_string(attempt);
-        png = dir / (stem + ".png");
-        json = dir / (stem + ".json");
-        temp_png = dir / (stem + ".writing.png");
-        temp_json = dir / (stem + ".writing.json");
-        if (!fs::exists(png, error) && !error && !fs::exists(json, error) && !error &&
-            !fs::exists(temp_png, error) && !error && !fs::exists(temp_json, error) && !error) {
-            found = true;
-            break;
-        }
-        if (error) break;
-    }
-    if (!found) {
-        message_ = "Could not reserve a unique photograph name.";
-        return {};
-    }
-    const Saved record{png, json, pose_, seed_, shutter_seconds(), exposure_.elapsed, samples(), iso(), width_, height_};
-    Image image = LoadImageFromTexture(final_.texture); // only CPU readback in the camera path
-    if (!IsImageValid(image)) {
+    readback_ = LoadImageFromTexture(final_.texture);
+    if (!IsImageValid(readback_) || readback_.format != PIXELFORMAT_UNCOMPRESSED_R8G8B8A8) {
+        if (readback_.data) UnloadImage(readback_);
+        readback_ = {};
         message_ = "Could not read the completed exposure.";
+        return false;
+    }
+    const Saved record{{}, {}, pose_, seed_, shutter_seconds(), exposure_.elapsed, samples(), iso(), width_, height_};
+    try {
+        pending_ = std::async(std::launch::async, write_photo, data_directory, record, surroundings_,
+                              weather_seconds_, dynamic_lighting_, static_cast<const unsigned char*>(readback_.data));
+    } catch (const std::exception&) {
+        UnloadImage(readback_);
+        readback_ = {};
+        message_ = "Could not start saving the photograph.";
+        return false;
+    }
+    saving_review_ = true;
+    message_.clear();
+    return true;
+}
+
+std::optional<Saved> Camera::finish_save(bool wait) {
+    if (!saving() || (!wait && pending_.wait_for(std::chrono::seconds(0)) != std::future_status::ready))
         return {};
+    std::optional<Saved> result;
+    try {
+        result = pending_.get();
+    } catch (const std::exception& error) {
+        TraceLog(LOG_WARNING, "Photograph export failed: %s", error.what());
     }
-    ImageFlipVertical(&image);
-    const auto temp = path_string(temp_png);
-    bool ok = ExportImage(image, temp.c_str());
-    UnloadImage(image);
-    if (ok) ok = write_metadata(temp_json, record, surroundings_, weather_seconds_, dynamic_lighting_);
-    // Publish only after both temporary outputs succeed. A failed operation
-    // removes only its own new files, never an existing photograph.
-    bool moved_json = false;
-    if (ok) {
-        fs::rename(temp_json, json, error);
-        moved_json = !error;
-        ok = moved_json;
+    UnloadImage(readback_);
+    readback_ = {};
+    if (saving_review_) {
+        saved_ = result.has_value();
+        message_ = saved_ ? "Saved " + path_string(result->image.filename()) : "Photo or metadata could not be saved.";
     }
-    if (ok) {
-        fs::rename(temp_png, png, error);
-        ok = !error;
-    }
-    if (!ok) {
-        fs::remove(temp_png, error);
-        fs::remove(temp_json, error);
-        if (moved_json) fs::remove(json, error);
-        message_ = "Photo or metadata could not be saved.";
-        return {};
-    }
-    saved_ = true;
-    message_ = "Saved " + path_string(png.filename());
-    return record;
+    saving_review_ = false;
+    return result;
 }
 } // namespace photography

@@ -14,11 +14,11 @@ bool Progress::can_switch(terrain::Seed seed) {
     constexpr std::size_t capacity = 8;
     static_cast<void>(flush());
     return districts_.contains(seed) || districts_.size() < capacity ||
-           (current_ && !current_->dirty_notes && !current_->dirty_changes);
+           (current_ && current_ != exporting_ && !current_->dirty_notes && !current_->dirty_changes);
 }
 
 void Progress::select(terrain::Seed seed) {
-    if (current_ && seed_ != seed && !current_->dirty_notes && !current_->dirty_changes)
+    if (current_ && current_ != exporting_ && seed_ != seed && !current_->dirty_notes && !current_->dirty_changes)
         districts_.erase(seed_);
     seed_ = seed;
     current_ = &districts_[seed];
@@ -43,10 +43,15 @@ bool Progress::visit(Vector3 eye, bool aerial) {
     return true;
 }
 
-void Progress::photograph(terrain::Seed seed, Vector3 eye) {
-    auto it = districts_.find(seed);
-    if (it == districts_.end() || !it->second.notes || !it->second.notes->photograph(eye)) return;
-    it->second.dirty_notes = true;
+void Progress::hold_photo() {
+    // Map nodes stay stable across seed changes, including while storage is offline.
+    if (notes()) exporting_ = current_;
+}
+
+void Progress::finish_photo(std::optional<Vector3> eye) {
+    if (!exporting_) return;
+    if (eye && exporting_->notes->photograph(*eye)) exporting_->dirty_notes = true;
+    exporting_ = nullptr;
     write_pending();
 }
 
@@ -76,7 +81,7 @@ void Progress::write_pending() {
     }
     std::erase_if(districts_, [this](const auto& entry) {
         const auto& d = entry.second;
-        return entry.first != seed_ && !d.dirty_notes && !d.dirty_changes;
+        return entry.first != seed_ && &d != exporting_ && !d.dirty_notes && !d.dirty_changes;
     });
     retry_ = 3.f;
 }

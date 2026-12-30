@@ -67,7 +67,7 @@ target_link_libraries(geography PUBLIC raylib)
 set(scene_sources src/scene.cpp src/exploration.cpp src/district.cpp src/climate.cpp
     src/weather_render.cpp src/transformation_render.cpp)
 le_executable(long-exposure src/main.cpp ${scene_sources} src/progress.cpp src/journal.cpp src/soundscape.cpp
-    src/photography.cpp src/gallery.cpp)
+    src/photography.cpp src/photo_writer.cpp src/gallery.cpp)
 target_link_libraries(long-exposure PRIVATE geography)
 
 # Ninja reruns configuration when a shader changes, even without relinking.
@@ -197,7 +197,7 @@ if(BUILD_TESTING)
     le_executable(street-metrics EXCLUDE_FROM_ALL tests/street_metrics.cpp)
     target_link_libraries(street-metrics PRIVATE geography)
     if(LE_GRAPHICS_TESTS)
-        le_executable(photo-render-test tests/photo_render_tests.cpp src/photography.cpp src/exploration.cpp)
+        le_executable(photo-render-test tests/photo_render_tests.cpp src/photography.cpp src/photo_writer.cpp src/exploration.cpp)
         target_link_libraries(photo-render-test PRIVATE geography)
         add_test(NAME photo-render COMMAND photo-render-test)
         le_executable(transformation-render-test tests/transformation_render.cpp ${scene_sources})

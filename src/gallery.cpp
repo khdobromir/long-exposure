@@ -44,6 +44,21 @@ void Gallery::open(const std::filesystem::path& root) {
     load();
 }
 
+void Gallery::include(const std::filesystem::path& image) {
+    if (!active_ || std::ranges::find(paths_, image) != paths_.end()) return;
+    paths_.insert(paths_.begin(), image);
+    if (paths_.size() == 1) load();
+    else {
+        ++selected_; // Preserve the photograph being viewed.
+        if (paths_.size() > 128) {
+            if (selected_ == 128) {
+                paths_.erase(paths_.end() - 2);
+                --selected_;
+            } else paths_.pop_back();
+        }
+    }
+}
+
 void Gallery::load() {
     if (texture_.id) UnloadTexture(texture_);
     texture_ = {};

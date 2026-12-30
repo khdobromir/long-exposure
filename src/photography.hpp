@@ -6,6 +6,7 @@
 
 #include <filesystem>
 #include <optional>
+#include <future>
 #include <string>
 
 namespace photography {
@@ -54,8 +55,11 @@ public:
     void end_scene(float real_frame_seconds);
     void draw_review() const;
     void draw_overlay() const;
-    // Writes the rendered image and its metadata only from review, without HUD.
-    [[nodiscard]] std::optional<Saved> save(const std::filesystem::path& data_directory);
+    // One readback and worker per camera. Poll from the GL thread or wait at shutdown.
+    [[nodiscard]] bool saving() const { return pending_.valid(); }
+    [[nodiscard]] bool saving_review() const { return saving_review_; }
+    [[nodiscard]] std::optional<Saved> finish_save(bool wait = false);
+    [[nodiscard]] bool save(const std::filesystem::path& data_directory);
 
 private:
     enum class State { inactive, composing, exposing, review };
@@ -69,6 +73,9 @@ private:
     climate::Sample surroundings_{};
     double weather_seconds_{};
     std::string message_;
+    Image readback_{};
+    std::future<std::optional<Saved>> pending_;
+    bool saving_review_{};
     RenderTexture2D scene_{}, buffers_[2]{}, final_{};
     Shader integrate_{}, present_{};
     int old_location_{-1}, weight_location_{-1}, elapsed_location_{-1}, gain_location_{-1};

@@ -16,6 +16,7 @@ public:
     Gallery(const Gallery&) = delete;
     Gallery& operator=(const Gallery&) = delete;
     void open(const std::filesystem::path& data_directory);
+    void include(const std::filesystem::path& image);
     void close();
     void step(int direction);
     void draw() const;

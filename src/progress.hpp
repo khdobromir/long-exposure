@@ -17,7 +17,8 @@ public:
     void select(terrain::Seed seed);
     void open_notes(std::span<const journal::Spot> spots);
     bool visit(Vector3 eye, bool aerial);
-    void photograph(terrain::Seed seed, Vector3 eye);
+    void hold_photo();
+    void finish_photo(std::optional<Vector3> eye);
     bool open_changes(const terrain::Field& field, std::optional<double> seek);
     void tick(float seconds);
     [[nodiscard]] bool flush();
@@ -34,6 +35,7 @@ private:
     };
     std::map<terrain::Seed,District> districts_;
     District* current_{};
+    District* exporting_{};
     terrain::Seed seed_{};
     float retry_{}, elapsed_{};
     bool failed_{};

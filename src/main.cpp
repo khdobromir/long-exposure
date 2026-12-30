@@ -485,7 +485,21 @@ int main(int argc, char** argv) {
     bool capture = !reference;
     bool captured = false;
     int frame_limit = -1;
+    double photo_notice_until = 0;
+    bool photo_failed = false;
+    const auto finish_photo = [&](bool wait) {
+        if (!camera.saving()) return;
+        const bool same_review = camera.saving_review();
+        const auto saved = camera.finish_save(wait);
+        if (camera.saving()) return;
+        progress.finish_photo(saved ? std::optional{saved->pose.position} : std::nullopt);
+        if (saved && gallery.active()) gallery.include(saved->image);
+        photo_failed = !saved;
+        if (photo_failed) TraceLog(LOG_WARNING, "Could not save photograph and metadata");
+        photo_notice_until = same_review ? 0 : GetTime() + 3;
+    };
     while (!WindowShouldClose()) {
+        finish_photo(false);
         const bool minimized = IsWindowMinimized();
         const bool focused = IsWindowFocused() && !minimized;
         const bool fullscreen = focused && IsKeyPressed(KEY_F11);
@@ -568,10 +582,8 @@ int main(int argc, char** argv) {
                         climate.sample({observer.view().position.x, observer.view().position.z}),
                         climate.weather_seconds(), dynamic_light)) sound.capture_start();
             } else if (camera.reviewing()) {
-                if (IsKeyPressed(KEY_ENTER)) {
-                    if (const auto saved = camera.save(journal::data_directory()))
-                        progress.photograph(saved->seed, saved->pose.position);
-                }
+                if (IsKeyPressed(KEY_ENTER) && camera.save(journal::data_directory()))
+                    progress.hold_photo();
                 if (IsKeyPressed(KEY_SPACE) || IsKeyPressed(KEY_BACKSPACE)) camera.cancel();
             } else if (camera.capturing() && IsKeyPressed(KEY_BACKSPACE)) {
                 sound.capture_end();
@@ -776,6 +788,11 @@ int main(int argc, char** argv) {
                      {232, 241, 238, 230});
         }
         if (camera.active()) camera.draw_overlay();
+        if (camera.saving() && !camera.saving_review())
+            ui::text("Saving photograph...", 18, GetScreenHeight() - 120, 16, WHITE);
+        else if (!camera.saving() && GetTime() < photo_notice_until)
+            ui::text(photo_failed ? "Photograph save failed" : "Photograph saved",
+                     18, GetScreenHeight() - 120, 16, WHITE);
         if (progress.unsaved()) {
             const char* message = switch_blocked > 0 ? "Unsaved districts full. Restore write access to switch."
                                                      : "Progress unsaved. Retrying...";
@@ -797,6 +814,7 @@ int main(int argc, char** argv) {
             ui::text("F1  Resume exploration", GetScreenWidth() - 260, GetScreenHeight() - 40, 20, WHITE);
         EndDrawing();
     }
+    finish_photo(true);
     if (!progress.flush()) {
         TraceLog(LOG_ERROR, "Some field notes or architecture ages could not be saved on exit");
         return EXIT_FAILURE;
