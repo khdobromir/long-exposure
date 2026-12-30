@@ -1,7 +1,7 @@
 #include "ui_text.hpp"
 #include "scene.hpp"
 #include "climate.hpp"
-#include "journal.hpp"
+#include "progress.hpp"
 #include "life.hpp"
 #include "photography.hpp"
 #include "gallery.hpp"
@@ -330,7 +330,7 @@ void draw_stats(const Pacing& pacing, const FrameHistory& frames, const Observer
 }
 // Landmarks are tied to the generated layout rather than hard-coded seed42
 // scenery. The optional journal never blocks the player's existing free flight.
-void open_notebook(journal::Notebook& notebook, const TerrainScene& scene) {
+void open_notebook(Progress& progress, const TerrainScene& scene) {
     std::array<journal::Spot, journal::count> spots{};
     std::size_t n = 0;
     const auto add = [&](journal::Place id, std::string_view title, std::string_view hint,
@@ -359,14 +359,7 @@ void open_notebook(journal::Notebook& notebook, const TerrainScene& scene) {
         add(journal::Place::basin, "The eastern basin", "Follow the waterfront toward the basin.",
             {120.f, -210.f}, 20);
     }
-    notebook.reset(scene.seed(), std::span(spots).first(n));
-    static_cast<void>(notebook.load(journal::journal_file(scene.seed())));
-}
-
-std::filesystem::path architecture_file(terrain::Seed seed) {
-    auto root = journal::data_directory();
-    if (root.empty()) return {};
-    return root / "architecture" / (std::to_string(seed) + ".txt");
+    progress.open_notes(std::span(spots).first(n));
 }
 
 void draw_notebook(const journal::Notebook& notebook, const View& view) {
@@ -453,41 +446,16 @@ int main(int argc, char** argv) {
     SceneState state;
     life::System life;
     std::optional<life::Renderer> life_renderer;
-    std::optional<terrain::Seed> life_seed, change_seed;
-    transformation::System changes;
+    std::optional<terrain::Seed> life_seed;
+    Progress progress;
     std::optional<transformation::Renderer> change_renderer;
     photography::Camera camera;
     photography::Gallery gallery;
     soundscape::Soundscape sound(!options->mute && terrain_scene && terrain_scene->built_scene());
     sound.set_muted(options->mute);
-    journal::Notebook notebook;
-    std::optional<terrain::Seed> notebook_seed;
     const bool journal_enabled = options->scene == Scene::coast;
-    bool journal_open = false, journal_dirty = false, journal_save_failed = false;
-    float journal_retry = 0.f, change_save_seconds = 0.f;
-    const auto save_notebook = [&] {
-        if (!journal_dirty || !notebook_seed) return;
-        journal_save_failed = !notebook.save(journal::journal_file(*notebook_seed));
-        journal_dirty = journal_save_failed;
-        journal_retry = 3.f;
-    };
-    const auto save_changes = [&] {
-        if (!change_seed || options->transform_seconds) return;
-        const auto path = architecture_file(*change_seed);
-        if (!path.empty() && !changes.save(path))
-            TraceLog(LOG_WARNING, "Could not save local architecture ages");
-        change_save_seconds = 0.f;
-    };
-    const auto load_changes = [&] {
-        if (options->transform_seconds) changes.set_elapsed(*options->transform_seconds);
-        else if (change_seed) {
-            const auto path = architecture_file(*change_seed);
-            std::error_code ec;
-            if (!path.empty() && std::filesystem::exists(path, ec) && !changes.load(path))
-                TraceLog(LOG_WARNING, "Ignoring incompatible architecture snapshot");
-        }
-        change_save_seconds = 0.f;
-    };
+    bool journal_open = false;
+    float switch_blocked = 0;
     float discovery_seconds = 0, audio_notice = 0, controls_hint_seconds = 5.f;
     if (terrain_scene && terrain_scene->built_scene() && terrain_scene->streets()) {
         life.rebuild(terrain_scene->field(), terrain_scene->graph(), terrain_scene->seed());
@@ -496,16 +464,11 @@ int main(int argc, char** argv) {
         display.life = &life;
         display.life_renderer = &*life_renderer;
         change_renderer.emplace();
-        if (changes.sync(terrain_scene->field(), terrain_scene->seed())) {
-            change_seed = terrain_scene->seed();
-            load_changes();
-            static_cast<void>(change_renderer->update(changes));
-        }
+        progress.select(terrain_scene->seed());
+        if (progress.open_changes(terrain_scene->field(), options->transform_seconds))
+            static_cast<void>(change_renderer->update(progress.changes()));
         display.transformations = &*change_renderer;
-        if (journal_enabled && terrain_scene->field().coastal()) {
-            open_notebook(notebook, *terrain_scene);
-            notebook_seed = terrain_scene->seed();
-        }
+        if (journal_enabled && terrain_scene->field().coastal()) open_notebook(progress, *terrain_scene);
     }
     climate::System climate(options->seed);
     if (options->hour) climate.set_hour(*options->hour);
@@ -606,11 +569,8 @@ int main(int argc, char** argv) {
                         climate.weather_seconds(), dynamic_light)) sound.capture_start();
             } else if (camera.reviewing()) {
                 if (IsKeyPressed(KEY_ENTER)) {
-                    if (const auto saved = camera.save(journal::data_directory()); saved &&
-                        notebook_seed && saved->seed == *notebook_seed && notebook.photograph(saved->pose.position)) {
-                        journal_dirty = true;
-                        save_notebook();
-                    }
+                    if (const auto saved = camera.save(journal::data_directory()))
+                        progress.photograph(saved->seed, saved->pose.position);
                 }
                 if (IsKeyPressed(KEY_SPACE) || IsKeyPressed(KEY_BACKSPACE)) camera.cancel();
             } else if (camera.capturing() && IsKeyPressed(KEY_BACKSPACE)) {
@@ -621,7 +581,7 @@ int main(int argc, char** argv) {
         const bool navigation = active && !gallery.active() && !camera.capturing() && !camera.reviewing();
         if (navigation && terrain_scene) {
             if (IsKeyPressed(KEY_Z)) shadows = !shadows;
-            if (notebook_seed == terrain_scene->seed() && terrain_scene->field().coastal() &&
+            if (progress.notes() && terrain_scene->field().coastal() &&
                 terrain_scene->field().architecture() && !camera.active() && IsKeyPressed(KEY_J))
                 journal_open = !journal_open;
             if (dynamic_light) {
@@ -685,7 +645,16 @@ int main(int argc, char** argv) {
                 }
                 const bool next = IsKeyPressed(KEY_F5), previous = IsKeyPressed(KEY_F6);
                 if (next != previous) {
-                    if (terrain_scene->rebuild(next ? terrain_scene->seed() + 1 : terrain_scene->seed() - 1)) {
+                    const auto seed = next ? terrain_scene->seed() + 1 : terrain_scene->seed() - 1;
+                    if (change_renderer && !progress.can_switch(seed)) {
+                        switch_blocked = 4;
+                    } else if (terrain_scene->rebuild(seed)) {
+                        if (change_renderer) {
+                            progress.select(seed);
+                            // Each district owns an independent geometry revision sequence.
+                            change_renderer.emplace();
+                        }
+                        discovery_seconds = 0;
                         observer.resettle(terrain_scene->field());
                         climate.set_seed(terrain_scene->seed());
                         sound.reset_position();
@@ -715,34 +684,19 @@ int main(int argc, char** argv) {
             }
             display.life = life_seed == terrain_scene->seed() ? &life : nullptr;
             if (journal_enabled && terrain_scene->field().coastal() && terrain_scene->field().architecture() &&
-                notebook_seed != terrain_scene->seed()) {
-                save_notebook();
-                if (journal_dirty) TraceLog(LOG_WARNING, "Could not save field notes for previous district");
-                journal_dirty = journal_save_failed = false;
-                open_notebook(notebook, *terrain_scene);
-                notebook_seed = terrain_scene->seed();
-            }
+                !progress.notes()) open_notebook(progress, *terrain_scene);
             if (life_seed == terrain_scene->seed()) life.update(GetFrameTime(), active);
             if (active && !terrain_scene->comparing() && terrain_scene->field().architecture() &&
-                terrain_scene->field().coastal() && notebook_seed == terrain_scene->seed() && notebook.visit(observer.view().position, observer.aerial())) {
-                journal_dirty = true;
-                save_notebook();
+                terrain_scene->field().coastal() && progress.visit(observer.view().position, observer.aerial()))
                 discovery_seconds = 3.f;
-            }
         }
         if (change_renderer) {
-            if (terrain_scene->field().architecture() && change_seed != terrain_scene->seed()) {
-                save_changes();
-                if (changes.sync(terrain_scene->field(), terrain_scene->seed())) {
-                    change_seed = terrain_scene->seed();
-                    load_changes();
-                }
-            }
-            display.transformations = change_seed == terrain_scene->seed() ? &*change_renderer : nullptr;
-            if (change_seed == terrain_scene->seed()) {
+            if (terrain_scene->field().architecture() && !progress.has_changes())
+                progress.open_changes(terrain_scene->field(), options->transform_seconds);
+            display.transformations = progress.has_changes() ? &*change_renderer : nullptr;
+            if (progress.has_changes()) {
+                auto& changes = progress.changes();
                 changes.update(GetFrameTime(), observer.view().position, active);
-                if (active) change_save_seconds += std::min(GetFrameTime(), .1f);
-                if (change_save_seconds >= 30.f && !options->transform_seconds) save_changes();
                 if (terrain_scene->field().architecture() && !gallery.active() && !camera.reviewing())
                     static_cast<void>(change_renderer->update(changes));
             }
@@ -752,8 +706,8 @@ int main(int argc, char** argv) {
             discovery_seconds = std::max(0.f, discovery_seconds - dt);
             audio_notice = std::max(0.f, audio_notice - dt);
             controls_hint_seconds = std::max(0.f, controls_hint_seconds - dt);
-            journal_retry = std::max(0.f, journal_retry - dt);
-            if (journal_dirty && journal_retry == 0.f) save_notebook();
+            switch_blocked = std::max(0.f, switch_blocked - dt);
+            progress.tick(dt);
         }
         if (minimized) {
             if (sound.available()) sound.update({}, {}, 0.f, false);
@@ -812,17 +766,21 @@ int main(int argc, char** argv) {
             draw_stats(pacing, frames, observer, city ? city->triangles() : 0,
                        terrain_scene ? &*terrain_scene : nullptr, display);
         if (!gallery.active() && !camera.active() && dynamic_light && show_stats) draw_climate(climate, surroundings);
-        const bool notebook_current = terrain_scene && notebook_seed == terrain_scene->seed() &&
+        const bool notebook_current = terrain_scene && progress.notes() &&
             terrain_scene->field().architecture() && terrain_scene->field().coastal();
         if (!gallery.active() && !camera.active() && notebook_current && journal_open)
-            draw_notebook(notebook, observer.view());
+            draw_notebook(*progress.notes(), observer.view());
         else if (!gallery.active() && !camera.active() && notebook_current && discovery_seconds > 0) {
-            const char* message = journal_save_failed ? "Location noted; could not save" :
-                                                        "Location recorded  |  J  Field notes";
+            const char* message = "Location recorded  |  J  Field notes";
             ui::text(message, GetScreenWidth() - ui::measure(message, 16) - 20, GetScreenHeight() - 32, 16,
                      {232, 241, 238, 230});
         }
         if (camera.active()) camera.draw_overlay();
+        if (progress.unsaved()) {
+            const char* message = switch_blocked > 0 ? "Unsaved districts full. Restore write access to switch."
+                                                     : "Progress unsaved. Retrying...";
+            ui::text(message, 18, GetScreenHeight() - 96, 16, {255,211,154,245});
+        }
         if (controls_hint_seconds > 0 && terrain_scene && terrain_scene->built_scene() &&
             !camera.active() && !gallery.active() && !journal_open && !show_stats) {
             const char* message = "F  Viewfinder    J  Field notes    U  Photographs";
@@ -839,6 +797,8 @@ int main(int argc, char** argv) {
             ui::text("F1  Resume exploration", GetScreenWidth() - 260, GetScreenHeight() - 40, 20, WHITE);
         EndDrawing();
     }
-    save_notebook();
-    save_changes();
+    if (!progress.flush()) {
+        TraceLog(LOG_ERROR, "Some field notes or architecture ages could not be saved on exit");
+        return EXIT_FAILURE;
+    }
 }

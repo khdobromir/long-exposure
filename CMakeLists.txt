@@ -66,7 +66,7 @@ le_defaults(geography)
 target_link_libraries(geography PUBLIC raylib)
 set(scene_sources src/scene.cpp src/exploration.cpp src/district.cpp src/climate.cpp
     src/weather_render.cpp src/transformation_render.cpp)
-le_executable(long-exposure src/main.cpp ${scene_sources} src/journal.cpp src/soundscape.cpp
+le_executable(long-exposure src/main.cpp ${scene_sources} src/progress.cpp src/journal.cpp src/soundscape.cpp
     src/photography.cpp src/gallery.cpp)
 target_link_libraries(long-exposure PRIVATE geography)
 
@@ -134,6 +134,10 @@ if(BUILD_TESTING)
     le_executable(journal-test tests/journal.cpp src/journal.cpp)
     target_link_libraries(journal-test PRIVATE raylib)
     add_test(NAME journal COMMAND journal-test)
+
+    le_executable(progress-test tests/progress.cpp src/progress.cpp src/journal.cpp)
+    target_link_libraries(progress-test PRIVATE geography)
+    add_test(NAME progress COMMAND progress-test)
     le_executable(photo-exposure-test tests/photo_exposure_tests.cpp)
     target_link_libraries(photo-exposure-test PRIVATE raylib)
     add_test(NAME photo-exposure COMMAND photo-exposure-test)
