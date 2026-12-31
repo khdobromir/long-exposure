@@ -90,7 +90,7 @@ void flake(Vector3 point, Vector3 right, Vector3 up, Color color) {
 
 void render_cell(const Lens& lens, const terrain::Field& field, const Lighting& lighting,
                  const climate::Weather& local, double seconds, int x, int y, int z,
-                 float intensity, bool snow, std::uint32_t seed, bool linear) {
+                 float intensity, bool snow, std::uint32_t seed) {
     if (intensity < .002f) return;
     const auto sun = Vector3Normalize(lighting.sun_direction);
     const float sunlit = std::clamp(Vector3DotProduct(sun, lens.forward), 0.f, 1.f) *
@@ -103,7 +103,6 @@ void render_cell(const Lens& lens, const terrain::Field& field, const Lighting& 
     rgb = Vector3Lerp(rgb, {0.72f, .83f, .92f}, .37f * std::clamp(brightness * 1.65f, .1f, 1.f));
     rgb = Vector3Lerp(rgb, {1.f, .90f, .72f}, .24f * sunlit * (1.f - local.cloud));
     if (snow) rgb = Vector3Lerp(rgb, {.94f, .96f, 1.f}, .28f * std::sqrt(brightness));
-    if (linear) rgb = {std::pow(rgb.x,2.2f),std::pow(rgb.y,2.2f),std::pow(rgb.z,2.2f)};
     for (unsigned slot = 0; slot < slots_per_cell; ++slot) {
         if (snow && slot >= 8u) break;
         const auto p = particle(x, y, z, slot, seconds, local.wind, snow, seed);
@@ -143,7 +142,7 @@ void render_cell(const Lens& lens, const terrain::Field& field, const Lighting& 
 } // namespace
 
 void draw_precipitation(const View& view, const terrain::Field& field,
-                        const climate::System& climate, const Lighting& lighting, bool linear) {
+                        const climate::System& climate, const Lighting& lighting) {
     const auto direction = view.direction();
     const auto right = Vector3Normalize(Vector3CrossProduct(direction, {0, 1, 0}));
     const float tan_y = std::tan(view.fov * DEG2RAD * .5f);
@@ -179,8 +178,8 @@ void draw_precipitation(const View& view, const terrain::Field& field,
                 if (Vector3LengthSqr(offset) > 40.f * 40.f || along < -8.f) continue;
                 if (std::abs(Vector3DotProduct(lens.right, offset)) > std::max(along, 0.f) * lens.tan_x + 12.f ||
                     std::abs(Vector3DotProduct(lens.up, offset)) > std::max(along, 0.f) * lens.tan_y + 12.f) continue;
-                render_cell(lens, field, lighting, local, seconds, x, y, z, local.rain, false, seed, linear);
-                render_cell(lens, field, lighting, local, seconds, x, y, z, local.snow, true, seed, linear);
+                render_cell(lens, field, lighting, local, seconds, x, y, z, local.rain, false, seed);
+                render_cell(lens, field, lighting, local, seconds, x, y, z, local.snow, true, seed);
             }
         }
     }

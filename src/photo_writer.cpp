@@ -32,7 +32,7 @@ bool write_metadata(const std::filesystem::path& file, const Saved& info, const 
         << ",\n  \"sampled_seconds\": " << info.sampled_seconds
         << ",\n  \"samples\": " << info.samples << ",\n  \"iso\": " << info.iso
         << ",\n  \"gain\": " << sensitivity(info.iso) << ",\n  \"shutter_compensation\": \"automatic neutral density\""
-        << ",\n  \"integration\": \"time-weighted " << (info.linear ? "scene-linear" : "linear display") << " light\""
+        << ",\n  \"integration\": \"time-weighted linear display light\""
         << ",\n  \"width\": " << info.width << ",\n  \"height\": " << info.height
         << ",\n  \"jst_hour_at_open\": " << at.solar.hour
         << ",\n  \"season_day_at_open\": " << at.season.day

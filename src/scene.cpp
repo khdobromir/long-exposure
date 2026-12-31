@@ -173,7 +173,6 @@ TerrainScene::TerrainScene(Scene scene) : material_(LoadMaterialDefault()), scen
         wire_.shader = load_shader("wire.frag", "wire.vert");
         if (!IsShaderValid(wire_.shader) || wire_.shader.id == rlGetShaderIdDefault()) return;
         wire_eye_ = GetShaderLocation(wire_.shader, "eye");
-        wire_linear_ = GetShaderLocation(wire_.shader, "sceneLinear");
         wire_coast_ = GetShaderLocation(wire_.shader, "coastal");
         viewport_ = GetShaderLocation(wire_.shader, "viewport");
         wire_light_.bind(wire_.shader);
@@ -372,7 +371,7 @@ bool TerrainScene::rebuild(terrain::Seed seed) try {
     if (eye_ < 0 || mode_ < 0 || contours_ < 0 || range_ < 0 || road_mode_ < 0 || parcel_mode_ < 0)
         return false;
     if (built_scene() &&
-        (building_eye_ < 0 || building_coast_ < 0 || wire_eye_ < 0 || wire_coast_ < 0 || wire_linear_ < 0 || viewport_ < 0 ||
+        (building_eye_ < 0 || building_coast_ < 0 || wire_eye_ < 0 || wire_coast_ < 0 || viewport_ < 0 ||
          planted_ < 0 || foliage_eye_ < 0 || foliage_coast_ < 0))
         return false;
     if (scene_ == Scene::coast && (coastal_ < 0 || crossings_ < 0 || sea_eye_ < 0 || time_ < 0 ||
@@ -470,33 +469,6 @@ bool TerrainScene::rebuild(terrain::Seed seed) try {
     int triangles = 0, road_triangles = 0;
     LE_ZONE("District upload and swap");
     const double upload = GetTime();
-#ifdef LE_R3D
-    std::unique_ptr<coastal::City> candidate;
-    if (scene_ == Scene::coast && !architecture.empty()) {
-        LE_ZONE("R3D conversion and upload");
-        if (!frame_) frame_.emplace();
-        if (!frame_->valid()) return false;
-        using C = coastal::City;
-        candidate=std::make_unique<C>();
-        for (auto& section:data) if (!candidate->add(C::ground,section)) return false;
-        for (auto& section:road_data) if (!candidate->add(C::road,section.surface,&section)) return false;
-        if (!candidate->add(C::stair,stair_data)) return false;
-        for (auto& section:development.terraces)
-            if (!candidate->add(C::terrace,section.surface,nullptr,section.material.data())) return false;
-        for (auto& section:region.land) if (!candidate->add(C::shore,section)) return false;
-        if (!candidate->add(C::port,region.port.surface,nullptr,region.port.material.data()) ||
-            !candidate->add(C::sea,region.water)) return false;
-        const auto add=[&](C::Layer layer, const auto& group) {
-            for (auto& section:group)
-                if (!candidate->add(layer,section.surface,nullptr,nullptr,&section)) return false;
-            return true;
-        };
-        if (!add(C::buildings,architecture) || !add(C::volumes,volumes) ||
-            !add(C::fixtures,boundaries) || !add(C::fixtures,utilities.hardware) ||
-            !add(C::foliage,local_plants) || !add(C::woods,forest) || !candidate->finish(region.approaches)) return false;
-        TraceLog(LOG_INFO,"R3D conversion and upload %.2f ms",(GetTime()-upload)*1000);
-    }
-#endif
     for (std::size_t i = 0; i < parts.size(); ++i) {
         if (!parts[i].upload(data[i])) return false;
         triangles += parts[i].mesh.triangleCount;
@@ -576,9 +548,6 @@ bool TerrainScene::rebuild(terrain::Seed seed) try {
     }
     timing.upload = (GetTime() - upload) * 1000;
     // Commit only a complete replacement. Local parts release the previous VAOs.
-#ifdef LE_R3D
-    candidate_.swap(candidate);
-#endif
     plants_.swap(plants);
     woodland_.swap(woodland);
     plant_triangles_ = plant_triangles;
@@ -898,7 +867,6 @@ void TerrainScene::update_shadows(const View& view, const Lighting& light,
 
 void TerrainScene::prepare_photo(const View& view, const Lighting& lighting,
                                 const transformation::Renderer* transformations, bool first_sample) const {
-    if (linear_photo()) return;
     if (lighting.cast_shadows && built_scene() && !comparing_ && rlGetActiveFramebuffer() == 0)
         update_shadows(view, lighting, transformations, first_sample);
 }
@@ -907,7 +875,7 @@ void TerrainScene::draw(const View& view, TerrainDisplay display, const Lighting
     LE_ZONE("Scene submission");
     const bool photographic = display.mode == TerrainMode::shaded && display.road == RoadMode::final &&
         display.parcel == ParcelMode::off && !display.features && !display.contours && !comparing_;
-    const bool want_shadows = !linear_photo() && lighting.cast_shadows && photographic && built_scene() && lighting.sun_direction.y >= .055f &&
+    const bool want_shadows = lighting.cast_shadows && photographic && built_scene() && lighting.sun_direction.y >= .055f &&
         Vector3Length(lighting.sunlight) >= .045f;
     // A render-target owner (photo export) must prepare the cache before its FBO.
     // Beginning a nested raylib texture mode would discard that FBO.
@@ -927,49 +895,38 @@ void TerrainScene::draw(const View& view, TerrainDisplay display, const Lighting
     const auto illuminate = [&](const Illumination& binding) {
         binding.apply(visual, maps);
     };
+    illuminate(terrain_light_);
+    if (built_scene()) { illuminate(building_light_); illuminate(foliage_light_); illuminate(wire_light_); }
+    if (field().coastal()) { illuminate(sky_light_); illuminate(sea_light_); }
     LE_GPU_ZONE("World");
+    ClearBackground({210, 222, 228, 255});
     const bool target = rlGetActiveFramebuffer() != 0;
+    const int canvas_width = target ? GetRenderWidth() : GetScreenWidth();
+    const int canvas_height = target ? GetRenderHeight() : GetScreenHeight();
     const int coast = field().coastal();
-    const int planted = field().plants() != nullptr;
-    if (built_scene()) illuminate(wire_light_);
-#ifdef LE_R3D
-    if (photographic && linear_photo()) {
-        candidate_->draw(*frame_, view, display, lighting, detailed_, planted!=0, maps.weather,
-                         foliage_.maps[MATERIAL_MAP_DIFFUSE].texture,material_.maps[MATERIAL_MAP_DIFFUSE].texture,
-                         material_.maps[MATERIAL_MAP_SPECULAR].texture);
-    } else
-#endif
-    {
-        illuminate(terrain_light_);
-        if (built_scene()) { illuminate(building_light_); illuminate(foliage_light_); }
-        if (field().coastal()) { illuminate(sky_light_); illuminate(sea_light_); }
-        ClearBackground({210, 222, 228, 255});
-        const int canvas_width = target ? GetRenderWidth() : GetScreenWidth();
-        const int canvas_height = target ? GetRenderHeight() : GetScreenHeight();
-        if (coast) {
-            LE_GPU_ZONE("Sky");
-            const auto forward = view.direction();
-            const float h = std::tan(view.fov * DEG2RAD * .5f);
-            const auto lateral = Vector3Normalize(Vector3CrossProduct(forward, {0, 1, 0}));
-            const auto right = lateral * (h * static_cast<float>(GetRenderWidth()) /
-                                          static_cast<float>(std::max(1, GetRenderHeight())));
-            const auto up = Vector3CrossProduct(lateral, forward) * h;
-            SetShaderValue(sky_, sky_forward_, &forward, SHADER_UNIFORM_VEC3);
-            SetShaderValue(sky_, sky_right_, &right, SHADER_UNIFORM_VEC3);
-            SetShaderValue(sky_, sky_up_, &up, SHADER_UNIFORM_VEC3);
-            SetShaderValue(sky_, sky_eye_, &view.position, SHADER_UNIFORM_VEC3);
-            BeginShaderMode(sky_);
-            if (regional) SetShaderValueTexture(sky_, sky_.locs[SHADER_LOC_MAP_ROUGHNESS], weather_texture_);
-            DrawRectangle(0, 0, canvas_width, canvas_height, WHITE);
-            EndShaderMode();
-        } else {
-            const auto color = [](Vector3 p) {
-                const auto channel = [](float x) { return static_cast<unsigned char>(std::clamp(x,0.f,1.f)*255.f); };
-                return Color{channel(p.x),channel(p.y),channel(p.z),255};
-            };
-            DrawRectangleGradientV(0, 0, canvas_width, canvas_height,
-                                   color(visual.sky_zenith),color(visual.sky_horizon));
-        }
+    if (coast) {
+        LE_GPU_ZONE("Sky");
+        const auto forward = view.direction();
+        const float h = std::tan(view.fov * DEG2RAD * .5f);
+        const auto lateral = Vector3Normalize(Vector3CrossProduct(forward, {0, 1, 0}));
+        const auto right = lateral * (h * static_cast<float>(GetRenderWidth()) /
+                                      static_cast<float>(std::max(1, GetRenderHeight())));
+        const auto up = Vector3CrossProduct(lateral, forward) * h;
+        SetShaderValue(sky_, sky_forward_, &forward, SHADER_UNIFORM_VEC3);
+        SetShaderValue(sky_, sky_right_, &right, SHADER_UNIFORM_VEC3);
+        SetShaderValue(sky_, sky_up_, &up, SHADER_UNIFORM_VEC3);
+        SetShaderValue(sky_, sky_eye_, &view.position, SHADER_UNIFORM_VEC3);
+        BeginShaderMode(sky_);
+        if (regional) SetShaderValueTexture(sky_, sky_.locs[SHADER_LOC_MAP_ROUGHNESS], weather_texture_);
+        DrawRectangle(0, 0, canvas_width, canvas_height, WHITE);
+        EndShaderMode();
+    } else {
+        const auto color = [](Vector3 p) {
+            const auto channel = [](float x) { return static_cast<unsigned char>(std::clamp(x,0.f,1.f)*255.f); };
+            return Color{channel(p.x),channel(p.y),channel(p.z),255};
+        };
+        DrawRectangleGradientV(0, 0, canvas_width, canvas_height,
+                               color(visual.sky_zenith),color(visual.sky_horizon));
     }
     const Camera3D camera{
         view.position, view.position + view.direction(), {0, 1, 0}, view.fov, CAMERA_PERSPECTIVE};
@@ -982,86 +939,85 @@ void TerrainScene::draw(const View& view, TerrainDisplay display, const Lighting
         rlSetClipPlanes(0.08, 620);
     BeginMode3D(camera);
     rlSetClipPlanes(near_plane, far_plane);
-    if (!photographic || !linear_photo()) {
-        const bool earthwork = !comparing_ && network_ && display.road == RoadMode::earthwork;
-        const int mode = earthwork ? 4 : static_cast<int>(display.mode), contours = display.contours;
-        const Vector2 range{field().minimum(), field().maximum()};
-        SetShaderValue(material_.shader, eye_, &view.position, SHADER_UNIFORM_VEC3);
-        SetShaderValue(material_.shader, planted_, &planted, SHADER_UNIFORM_INT);
-        SetShaderValue(material_.shader, coastal_, &coast, SHADER_UNIFORM_INT);
-        if (coast) SetShaderValue(material_.shader, crossings_, &approaches_, SHADER_UNIFORM_VEC2);
-        SetShaderValue(material_.shader, mode_, &mode, SHADER_UNIFORM_INT);
-        SetShaderValue(material_.shader, contours_, &contours, SHADER_UNIFORM_INT);
-        SetShaderValue(material_.shader, range_, &range, SHADER_UNIFORM_VEC2);
-        const int detail = field().development() ? static_cast<int>(display.parcel) : -1;
-        SetShaderValue(material_.shader, parcel_mode_, &detail, SHADER_UNIFORM_INT);
-        const bool tinted = display.road == RoadMode::graph || display.road == RoadMode::classes;
-        const int terrain_only = !comparing_ && network_ && tinted ? -2 : -1;
-        SetShaderValue(material_.shader, road_mode_, &terrain_only, SHADER_UNIFORM_INT);
-        {
-            LE_GPU_ZONE("Terrain");
-            for (const auto& part : comparing_ ? comparison_ : meshes_)
-                DrawMesh(part.mesh, material_, MatrixIdentity());
+    const bool earthwork = !comparing_ && network_ && display.road == RoadMode::earthwork;
+    const int mode = earthwork ? 4 : static_cast<int>(display.mode), contours = display.contours;
+    const Vector2 range{field().minimum(), field().maximum()};
+    SetShaderValue(material_.shader, eye_, &view.position, SHADER_UNIFORM_VEC3);
+    const int planted = field().plants() != nullptr;
+    SetShaderValue(material_.shader, planted_, &planted, SHADER_UNIFORM_INT);
+    SetShaderValue(material_.shader, coastal_, &coast, SHADER_UNIFORM_INT);
+    if (coast) SetShaderValue(material_.shader, crossings_, &approaches_, SHADER_UNIFORM_VEC2);
+    SetShaderValue(material_.shader, mode_, &mode, SHADER_UNIFORM_INT);
+    SetShaderValue(material_.shader, contours_, &contours, SHADER_UNIFORM_INT);
+    SetShaderValue(material_.shader, range_, &range, SHADER_UNIFORM_VEC2);
+    const int detail = field().development() ? static_cast<int>(display.parcel) : -1;
+    SetShaderValue(material_.shader, parcel_mode_, &detail, SHADER_UNIFORM_INT);
+    const bool tinted = display.road == RoadMode::graph || display.road == RoadMode::classes;
+    const int terrain_only = !comparing_ && network_ && tinted ? -2 : -1;
+    SetShaderValue(material_.shader, road_mode_, &terrain_only, SHADER_UNIFORM_INT);
+    {
+        LE_GPU_ZONE("Terrain");
+        for (const auto& part : comparing_ ? comparison_ : meshes_)
+            DrawMesh(part.mesh, material_, MatrixIdentity());
+    }
+    if (network_ && !comparing_) {
+        const int road = static_cast<int>(display.road);
+        SetShaderValue(material_.shader, road_mode_, &road, SHADER_UNIFORM_INT);
+        for (const auto& part : streets_)
+            DrawMesh(part.mesh, material_, MatrixIdentity());
+        if (!steps_.empty() && !earthwork) {
+            const int stairs = 20 + road;
+            SetShaderValue(material_.shader, road_mode_, &stairs, SHADER_UNIFORM_INT);
+            DrawMesh(steps_.front().mesh, material_, MatrixIdentity());
         }
-        if (network_ && !comparing_) {
-            const int road = static_cast<int>(display.road);
-            SetShaderValue(material_.shader, road_mode_, &road, SHADER_UNIFORM_INT);
-            for (const auto& part : streets_)
-                DrawMesh(part.mesh, material_, MatrixIdentity());
-            if (!steps_.empty() && !earthwork) {
-                const int stairs = 20 + road;
-                SetShaderValue(material_.shader, road_mode_, &stairs, SHADER_UNIFORM_INT);
-                DrawMesh(steps_.front().mesh, material_, MatrixIdentity());
-            }
-            if (auto plan = field().development()) {
-                const int layer = field().architecture() ? 42 : 40;
-                SetShaderValue(material_.shader, road_mode_, &layer, SHADER_UNIFORM_INT);
-                for (auto& part : sites_) DrawMesh(part.mesh, material_, MatrixIdentity());
-                if (preview())
-                    for (auto& part : proxies_) DrawMesh(part.mesh, material_, MatrixIdentity());
-                if (field().architecture()) {
-                    LE_GPU_ZONE("Architecture");
-                    SetShaderValue(architecture_.shader, building_eye_, &view.position, SHADER_UNIFORM_VEC3);
-                    SetShaderValue(architecture_.shader, building_coast_, &coast, SHADER_UNIFORM_INT);
-                    for (auto& part : boundaries_) DrawMesh(part.mesh, architecture_, MatrixIdentity());
-                    for (auto& part : hardware_) DrawMesh(part.mesh, architecture_, MatrixIdentity());
-                    for (auto& part : detailed_ ? buildings_ : massing_)
-                        DrawMesh(part.mesh, architecture_, MatrixIdentity());
-                    if (photographic && detailed_ && !preview() && display.transformations)
-                        display.transformations->draw(architecture_);
-                }
-                draw_sites(*plan, field(), display.parcel);
-            }
-            if (local_) draw_local(*local_, field(), display.road);
-        }
-        if (coast) {
-            LE_GPU_ZONE("Shore and water");
-            int layer = -3;
+        if (auto plan = field().development()) {
+            const int layer = field().architecture() ? 42 : 40;
             SetShaderValue(material_.shader, road_mode_, &layer, SHADER_UNIFORM_INT);
-            for (std::size_t i = 0; i + 1 < landscape_.size(); i++)
-                DrawMesh(landscape_[i].mesh, material_, MatrixIdentity());
-            layer = 43;
-            SetShaderValue(material_.shader, road_mode_, &layer, SHADER_UNIFORM_INT);
-            DrawMesh(landscape_.back().mesh, material_, MatrixIdentity());
-            SetShaderValue(sea_.shader, sea_eye_, &view.position, SHADER_UNIFORM_VEC3);
-            SetShaderValue(sea_.shader, time_, &display.water_seconds, SHADER_UNIFORM_FLOAT);
-            DrawMesh(water_.front().mesh, sea_, MatrixIdentity());
+            for (auto& part : sites_) DrawMesh(part.mesh, material_, MatrixIdentity());
+            if (preview())
+                for (auto& part : proxies_) DrawMesh(part.mesh, material_, MatrixIdentity());
+            if (field().architecture()) {
+                LE_GPU_ZONE("Architecture");
+                SetShaderValue(architecture_.shader, building_eye_, &view.position, SHADER_UNIFORM_VEC3);
+                SetShaderValue(architecture_.shader, building_coast_, &coast, SHADER_UNIFORM_INT);
+                for (auto& part : boundaries_) DrawMesh(part.mesh, architecture_, MatrixIdentity());
+                for (auto& part : hardware_) DrawMesh(part.mesh, architecture_, MatrixIdentity());
+                for (auto& part : detailed_ ? buildings_ : massing_)
+                    DrawMesh(part.mesh, architecture_, MatrixIdentity());
+                if (photographic && detailed_ && !preview() && display.transformations)
+                    display.transformations->draw(architecture_);
+            }
+            draw_sites(*plan, field(), display.parcel);
         }
-        if (photographic && field().architecture() && !preview() && display.life && display.life_renderer) {
-            LE_GPU_ZONE("Actors");
-            display.life_renderer->draw(*display.life, view, lighting, coast != 0, maps);
-        }
-        if (planted) {
-            LE_GPU_ZONE("Vegetation");
-            SetShaderValue(foliage_.shader, foliage_eye_, &view.position, SHADER_UNIFORM_VEC3);
-            SetShaderValue(foliage_.shader, foliage_coast_, &coast, SHADER_UNIFORM_INT);
-            rlDrawRenderBatchActive();
-            rlDisableBackfaceCulling();
-            for (auto& part : plants_) DrawMesh(part.mesh, foliage_, MatrixIdentity());
-            if (coast)
-                for (auto& part : woodland_) DrawMesh(part.mesh, foliage_, MatrixIdentity());
-            rlEnableBackfaceCulling();
-        }
+        if (local_) draw_local(*local_, field(), display.road);
+    }
+    if (coast) {
+        LE_GPU_ZONE("Shore and water");
+        int layer = -3;
+        SetShaderValue(material_.shader, road_mode_, &layer, SHADER_UNIFORM_INT);
+        for (std::size_t i = 0; i + 1 < landscape_.size(); i++)
+            DrawMesh(landscape_[i].mesh, material_, MatrixIdentity());
+        layer = 43;
+        SetShaderValue(material_.shader, road_mode_, &layer, SHADER_UNIFORM_INT);
+        DrawMesh(landscape_.back().mesh, material_, MatrixIdentity());
+        SetShaderValue(sea_.shader, sea_eye_, &view.position, SHADER_UNIFORM_VEC3);
+        SetShaderValue(sea_.shader, time_, &display.water_seconds, SHADER_UNIFORM_FLOAT);
+        DrawMesh(water_.front().mesh, sea_, MatrixIdentity());
+    }
+    if (photographic && field().architecture() && !preview() && display.life && display.life_renderer) {
+        LE_GPU_ZONE("Actors");
+        display.life_renderer->draw(*display.life, view, lighting, coast != 0, maps);
+    }
+    if (planted) {
+        LE_GPU_ZONE("Vegetation");
+        SetShaderValue(foliage_.shader, foliage_eye_, &view.position, SHADER_UNIFORM_VEC3);
+        SetShaderValue(foliage_.shader, foliage_coast_, &coast, SHADER_UNIFORM_INT);
+        rlDrawRenderBatchActive();
+        rlDisableBackfaceCulling();
+        for (auto& part : plants_) DrawMesh(part.mesh, foliage_, MatrixIdentity());
+        if (coast)
+            for (auto& part : woodland_) DrawMesh(part.mesh, foliage_, MatrixIdentity());
+        rlEnableBackfaceCulling();
     }
     // Coverage blends over the complete opaque scene, including the distant shore.
     if (field().architecture()) {
@@ -1069,8 +1025,6 @@ void TerrainScene::draw(const View& view, TerrainDisplay display, const Lighting
         const float h = static_cast<float>(std::max(1, GetRenderHeight()));
         const Vector3 viewport{static_cast<float>(std::max(1, GetRenderWidth())), h,
                                .5f * h / std::tan(view.fov * .5f * DEG2RAD)};
-        const int raw = photographic && linear_photo() && target;
-        SetShaderValue(wire_.shader, wire_linear_, &raw, SHADER_UNIFORM_INT);
         SetShaderValue(wire_.shader, viewport_, &viewport, SHADER_UNIFORM_VEC3);
         SetShaderValue(wire_.shader, wire_eye_, &view.position, SHADER_UNIFORM_VEC3);
         SetShaderValue(wire_.shader, wire_coast_, &coast, SHADER_UNIFORM_INT);
@@ -1084,7 +1038,7 @@ void TerrainScene::draw(const View& view, TerrainDisplay display, const Lighting
     if (photographic && display.weather && !preview()) {
         LE_ZONE("Precipitation");
         LE_GPU_ZONE("Precipitation");
-        weather::draw_precipitation(view, field(), *display.weather, lighting, linear_photo() && target);
+        weather::draw_precipitation(view, field(), *display.weather, lighting);
     }
     if (display.features) draw_features(field());
     if (network_ && !comparing_) draw_paths(*network_, field(), view, display.road);

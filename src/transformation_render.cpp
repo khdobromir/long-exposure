@@ -46,14 +46,6 @@ bool Renderer::rebuild(const System& system) {
         uv[i*2]=v.uv.x;uv[i*2+1]=v.uv.y;
         colors[i*4]=v.color.r;colors[i*4+1]=v.color.g;colors[i*4+2]=v.color.b;colors[i*4+3]=v.color.a;
     }
-#ifdef LE_R3D
-    std::vector<R3D_Vertex> packed(source.size());
-    for (std::size_t i=0;i<source.size();++i) {
-        const auto pose=System::pose(source[i],progress(q[source[i].feature]));
-        const auto t=Vector3Normalize(Vector3Perpendicular(pose.normal));
-        packed[i]=R3D_MakeVertex(pose.position,source[i].uv,pose.normal,{t.x,t.y,t.z,1},source[i].color);
-    }
-#endif
     Mesh pending{};
     if(!source.empty()) {
         pending.vertexCount=static_cast<int>(source.size());
@@ -72,9 +64,6 @@ bool Renderer::rebuild(const System& system) {
         }
     }
     release(mesh_);mesh_=pending;
-#ifdef LE_R3D
-    packed_.swap(packed);
-#endif
     positions_.swap(positions);normals_.swap(normals);poses_.swap(q);travel_.swap(travel);
     geometry_revision_=system.geometry_revision();
     pose_revision_=system.pose_revision();
@@ -102,12 +91,6 @@ bool Renderer::update(const System& system) {
         const auto p=progress(q);
         for(std::size_t index=f.first;index<f.first+f.count;++index) {
             const auto pose=System::pose(vertices[index],p);
-#ifdef LE_R3D
-            packed_[index].position=pose.position;
-            R3D_PackNormal(packed_[index].normal,pose.normal);
-            const auto t=Vector3Normalize(Vector3Perpendicular(pose.normal));
-            R3D_PackTangent(packed_[index].tangent,{t.x,t.y,t.z,1});
-#endif
             put(positions_,index,pose.position);put(normals_,index,pose.normal);
         }
         begin=std::min(begin,f.first);end=std::max(end,f.first+f.count);

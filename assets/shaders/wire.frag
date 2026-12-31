@@ -5,7 +5,6 @@ in float edge;
 in float radius;
 uniform vec3 eye;
 uniform bool coastal;
-uniform bool sceneLinear;
 out vec4 finalColor;
 @LIGHTING@
 void main() {
@@ -14,6 +13,5 @@ void main() {
     float coverage=smoothstep(-.82,.82,r-x)-smoothstep(-.82,.82,-r-x);
     vec3 light=ambientLight+sunlight*.37*cloudLight(position.xz);
     vec3 color=displayRGB(linearRGB(tint)*light);
-    color=atmospheric(color,position,eye,coastal);
-    finalColor=vec4(sceneLinear ? linearRGB(color) : color,coverage);
+    finalColor=vec4(atmospheric(color,position,eye,coastal),coverage);
 }

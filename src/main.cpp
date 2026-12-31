@@ -776,7 +776,7 @@ int main(int argc, char** argv) {
             terrain_scene->prepare_photo(camera.pose(), lighting, display.transformations, camera.samples() == 0);
             if (camera.begin_scene()) {
                 terrain_scene->draw(camera.pose(), display, lighting);
-                camera.end_scene(active ? GetFrameTime() : 0.f, terrain_scene->linear_photo());
+                camera.end_scene(active ? GetFrameTime() : 0.f);
                 if (camera.reviewing()) sound.capture_end();
             } else terrain_scene->draw(observer.view(), display, lighting);
         } else if (camera.reviewing()) camera.draw_review();
