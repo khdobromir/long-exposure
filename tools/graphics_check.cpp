@@ -136,7 +136,8 @@ bool run(const Case& preset, const fs::path& out, double shutter, int hz, Clock:
     }
 
     const float dt = 1.f / static_cast<float>(hz);
-    const auto count = static_cast<std::size_t>(std::ceil((shutter ? shutter : 4) * hz));
+    const bool taking_photo = shutter > 0;
+    const auto count = static_cast<std::size_t>(std::ceil((taking_photo ? shutter : 4) * hz));
     std::vector<Frame> frames(count);
     const Timers timers(count);
     const bool timed = !timers.ids.empty();
@@ -147,7 +148,7 @@ bool run(const Case& preset, const fs::path& out, double shutter, int hz, Clock:
         if (WindowShouldClose() || GetRenderWidth() != 1920 || GetRenderHeight() != 1080) return false;
         const auto start = Clock::now();
         const double cpu = thread_ms();
-        if (shutter && i == 0) {
+        if (taking_photo && i == 0) {
             camera.enter();
             const auto& speeds = photography::shutter_values;
             const auto speed = std::ranges::find(speeds, shutter);
@@ -165,7 +166,7 @@ bool run(const Case& preset, const fs::path& out, double shutter, int hz, Clock:
         const auto light = climate::lighting(climate.sample({x, z}), climate.weather_seconds());
         if (timed) glBeginQuery(GL_TIME_ELAPSED, timers.ids[i]);
         BeginDrawing();
-        if (shutter) {
+        if (taking_photo) {
             scene.prepare_photo(pose, light, &buildings, i == 0);
             if (!camera.begin_scene()) {
                 if (timed) glEndQuery(GL_TIME_ELAPSED);
@@ -174,8 +175,8 @@ bool run(const Case& preset, const fs::path& out, double shutter, int hz, Clock:
             }
         }
         scene.draw(pose, display, light);
-        if (shutter) {
             camera.end_scene(dt);
+        if (taking_photo) {
             camera.draw_overlay();
         }
         // Include the final UI batch. Read queries only after the measured sequence.
@@ -190,7 +191,7 @@ bool run(const Case& preset, const fs::path& out, double shutter, int hz, Clock:
         frames[i] = {active, submit, presented - submit, ms(start)};
         profiler.end_frame();
     }
-    if (shutter) {
+    if (taking_photo) {
         const auto save = Clock::now();
         if (!camera.reviewing() || !camera.save(out)) return false;
         const double readback = ms(save);
