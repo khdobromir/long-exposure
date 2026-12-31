@@ -17,6 +17,7 @@ struct Saved {
     double shutter_seconds{}, sampled_seconds{};
     unsigned samples{};
     int iso{}, width{}, height{};
+    bool linear{};
 };
 
 class Camera {
@@ -52,7 +53,7 @@ public:
     // diagnostics/HUD inside the pair; lock the observer to pose() and keep
     // world clocks active while capturing. Calls outside exposing do nothing.
     [[nodiscard]] bool begin_scene();
-    void end_scene(float real_frame_seconds);
+    void end_scene(float real_frame_seconds, bool linear = false);
     void draw_review() const;
     void draw_overlay() const;
     // One readback and worker per camera. Poll from the GL thread or wait at shutdown.
@@ -62,6 +63,8 @@ public:
     [[nodiscard]] bool save(const std::filesystem::path& data_directory);
 
 private:
+    friend struct CameraCheck;
+    bool linear_{};
     enum class State { inactive, composing, exposing, review };
     State state_{State::inactive};
     int shutter_{default_shutter}, iso_{default_iso};

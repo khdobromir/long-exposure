@@ -206,12 +206,18 @@ bool Camera::begin_scene() {
     return true;
 }
 
-void Camera::end_scene(float real_frame_seconds) {
+void Camera::end_scene(float real_frame_seconds, bool linear) {
     LE_ZONE("Photo integration and preview");
     if (!inside_scene_) return;
     EndTextureMode();
     inside_scene_ = false;
     if (!capturing()) return;
+    if (!samples()) {
+        linear_ = linear;
+        const int raw = linear;
+        for (auto program : {integrate_, present_})
+            SetShaderValue(program, GetShaderLocation(program, "sceneLinear"), &raw, SHADER_UNIFORM_INT);
+    }
     const float weight = exposure_.sample(real_frame_seconds);
     if (weight > 0.f) {
         LE_GPU_ZONE("Accumulate light");
@@ -338,7 +344,7 @@ bool Camera::save(const std::filesystem::path& data_directory) {
         message_ = "Could not read the completed exposure.";
         return false;
     }
-    const Saved record{{}, {}, pose_, seed_, shutter_seconds(), exposure_.elapsed, samples(), iso(), width_, height_};
+    const Saved record{{}, {}, pose_, seed_, shutter_seconds(), exposure_.elapsed, samples(), iso(), width_, height_, linear_};
     try {
         pending_ = std::async(std::launch::async, write_photo, data_directory, record, surroundings_,
                               weather_seconds_, dynamic_lighting_, static_cast<const unsigned char*>(readback_.data));

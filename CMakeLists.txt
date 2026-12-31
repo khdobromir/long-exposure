@@ -5,6 +5,7 @@ endif()
 project(LongExposure LANGUAGES C CXX)
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+option(LE_R3D "Use R3D for the coastal renderer" OFF)
 option(LE_GL_MARKERS "Label OpenGL passes and textures for frame capture" OFF)
 option(LE_TRACY "Profile the application with Tracy" OFF)
 option(LE_SANITIZERS "Enable ASan and UBSan for project code" OFF)
@@ -34,6 +35,25 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang" AND NOT MSVC)
     foreach(dep IN ITEMS raylib glfw)
         target_compile_options(${dep} PRIVATE -Wno-error=pointer-arith -Wno-error=implicit-function-declaration)
     endforeach()
+endif()
+
+if(LE_R3D)
+    # R3D calls find_package(raylib) and uses the legacy uppercase variables.
+    file(WRITE "${CMAKE_FIND_PACKAGE_REDIRECTS_DIR}/raylib-config.cmake"
+        "set(RAYLIB_LIBRARIES raylib)\nset(RAYLIB_INCLUDE_DIRS [[${raylib_SOURCE_DIR}/src]])\n")
+    set(R3D_SUPPORT_ASSIMP OFF CACHE BOOL "" FORCE)
+    set(R3D_RAYLIB_VENDORED OFF CACHE BOOL "" FORCE)
+    set(R3D_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+    set(R3D_BUILD_DOCS OFF CACHE BOOL "" FORCE)
+    set(R3D_WARNINGS_AS_ERRORS OFF CACHE BOOL "" FORCE)
+    set(R3D_MAX_SHADER_CODE_LENGTH 32768 CACHE STRING "")
+    FetchContent_Declare(r3d SYSTEM EXCLUDE_FROM_ALL
+        URL https://codeload.github.com/Bigfoot71/r3d/tar.gz/13962133841eb02fb6967f1d38e219a852bf468f
+        DOWNLOAD_NAME r3d-0.12.0.tar.gz
+        URL_HASH SHA256=a6cb8805ed63c133f55c1d2c91b4e5290c00638bafbd49ce747a1908a4352e1a
+    )
+    FetchContent_MakeAvailable(r3d)
+    target_include_directories(r3d INTERFACE "${r3d_SOURCE_DIR}/include")
 endif()
 
 if(LE_TRACY)
@@ -245,6 +265,11 @@ if(BUILD_TESTING)
         le_executable(photo-render-test tests/photo_render_tests.cpp src/photography.cpp src/photo_writer.cpp src/exploration.cpp)
         target_link_libraries(photo-render-test PRIVATE geography)
         add_test(NAME photo-render COMMAND photo-render-test)
+        if(LE_R3D)
+            le_executable(hdr-test tests/hdr.cpp src/r3d_frame.cpp src/photography.cpp src/photo_writer.cpp src/exploration.cpp)
+            target_link_libraries(hdr-test PRIVATE geography r3d)
+            add_test(NAME hdr COMMAND hdr-test)
+        endif()
         le_executable(transformation-render-test tests/transformation_render.cpp ${scene_sources})
         target_link_libraries(transformation-render-test PRIVATE geography)
         add_test(NAME transformation-render COMMAND transformation-render-test)
