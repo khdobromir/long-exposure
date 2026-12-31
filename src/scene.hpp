@@ -9,6 +9,9 @@
 #include "streets.hpp"
 #include "buildings.hpp"
 
+#ifdef LE_R3D
+#include "r3d_city.hpp"
+#endif
 #include <optional>
 #include <array>
 #include <cstdint>
@@ -149,6 +152,13 @@ public:
         return total;
     }
     [[nodiscard]] TerrainTimings timings() const { return timings_; }
+    [[nodiscard]] bool linear_photo() const {
+#ifdef LE_R3D
+        return candidate_ && field().coastal() && field().architecture() && !comparing_;
+#else
+        return false;
+#endif
+    }
     // Refresh cached shadow geometry before rendering into an external photo target.
     // Call before BeginTextureMode; draw() handles the ordinary screen path internally.
     void prepare_photo(const View& view, const Lighting& lighting,
@@ -169,6 +179,10 @@ private:
                     buildings::Batch* architecture = nullptr);
     };
 
+#ifdef LE_R3D
+    mutable std::optional<coastal::Frame> frame_;
+    std::unique_ptr<coastal::City> candidate_;
+#endif
     mutable climate::WeatherGrid weather_grid_;
     Texture2D weather_texture_{};
     void update_shadows(const View& view, const Lighting& lighting,
@@ -199,7 +213,7 @@ private:
     int planted_{-1}, foliage_eye_{-1}, foliage_coast_{-1}, plant_triangles_{}, woodland_triangles_{};
     std::vector<Part> plants_, woodland_;
     Material wire_{};
-    int wire_eye_{-1}, wire_coast_{-1}, viewport_{-1};
+    int wire_eye_{-1}, wire_coast_{-1}, wire_linear_{-1}, viewport_{-1};
     std::vector<Part> hardware_, wires_;
     Material sea_{};
     Shader sky_{};

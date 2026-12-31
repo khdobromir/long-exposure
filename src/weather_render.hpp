@@ -12,5 +12,5 @@ float surface_height(const terrain::Field& field, Vector2 xz);
 // geometry. Uses geometric depth testing, leaves depth-write/culling restored,
 // owns no GPU handles and does not advance weather time.
 void draw_precipitation(const View& view, const terrain::Field& field,
-                        const climate::System& climate, const Lighting& lighting);
+                        const climate::System& climate, const Lighting& lighting, bool linear = false);
 } // namespace weather
