@@ -18,10 +18,10 @@ grep . /sys/class/power_supply/*/online /sys/class/power_supply/*/status > "$out
 ./build/release/graphics-check wet "$out/wet" 2 60 > "$out/wet.log"
 ```
 
-Arguments are `CASE NEW_DIRECTORY [0|2|8] [30|60]`. Zero (default) observes four seconds. The other values open the shutter for two or eight seconds at ISO 400. The rate sets the simulation sample frequency and requested frame cap (default 60). The drawable must stay at 1920×1080. Record display refresh, power profile, driver and any overrides alongside the logs. Raylib reports the actual window backend at startup.
+Arguments are `CASE NEW_DIRECTORY [0|1/60|2|8] [30|60]`. Zero (default) observes four seconds. The other values open the shutter for 1/60 s, two seconds or eight seconds at ISO 400. The rate sets the simulation sample frequency and requested frame cap (default 60). The short shutter takes one sample after one simulation step and clips its weight to 1/60 s. The drawable must stay at 1920×1080. Record display refresh, power profile, driver and any overrides alongside the logs. Raylib reports the actual window backend at startup.
 
 - Seed 42 starts with actors, water and architectural elapsed time at zero. Solar time stays fixed while weather advances independently. The 60 warm-up frames hold the initial state, including the still in `view.png`.
-- At day 188, 21.2 JST, `wet`, `rain` and `street` use the same tram viewpoint at weather seconds 195, 0 and 360. Try `shop`, `passage` or `elevated` for alternate compositions. Daylight controls are `day` (approach), `stairs` and `exit` (quay). Exact poses are in [graphics_check.cpp](../tools/graphics_check.cpp).
+- At day 188, 21.2 JST, `wet`, `rain` and `street` use the same tram viewpoint at weather seconds 195, 0 and 360. Try `shop`, `passage` or `elevated` for alternate compositions. Daylight controls are `day` (approach), `stairs` and `exit` (quay). The late-afternoon `harbour` view looks across the roofs toward the channel. Exact poses are in [graphics_check.cpp](../tools/graphics_check.cpp).
 - Compare `run.txt`, then the stills and the actual PNG/JSON pairs in `photographs/`. Match settings, clock inputs and phase. Check motion separately in the game. Different drivers may produce different pixels. The fixture omits player input, audio, journal and saved progress. It advances a fixed step even if the machine falls behind. Gameplay uses actual bounded frame intervals.
 
 ### Reading frames.csv

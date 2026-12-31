@@ -37,6 +37,7 @@ constexpr Case cases[]{
     {"passage", {{5.7f, 0, -181}, 0, -5, 54}, 195},
     {"exit", {{5.7f, 0, -191}, 0, -5, 54}, 3320, 16, 104},
     {"elevated", {{15.5013f, 6.9f, -161.68f}, -51.6592f, -11.6829f, 62}, 360},
+    {"harbour", {{-38, 22, -153}, 28, -10, 56}, 3320, 17, 104},
     {"stairs", {{-73.1598f, 0, 12.2873f}, 31.618f, -11, 50}, 3320, 16, 104},
 };
 
@@ -76,7 +77,7 @@ struct Timers {
     Timers& operator=(const Timers&) = delete;
 };
 
-bool run(const Case& preset, const fs::path& out, int shutter, int hz, Clock::time_point boot) {
+bool run(const Case& preset, const fs::path& out, double shutter, int hz, Clock::time_point boot) {
     const FrameProfiler profiler;
     const ui::Typography type;
     TerrainScene scene(Scene::coast);
@@ -135,7 +136,7 @@ bool run(const Case& preset, const fs::path& out, int shutter, int hz, Clock::ti
     }
 
     const float dt = 1.f / static_cast<float>(hz);
-    const auto count = static_cast<std::size_t>((shutter ? shutter : 4) * hz);
+    const auto count = static_cast<std::size_t>(std::ceil((shutter ? shutter : 4) * hz));
     std::vector<Frame> frames(count);
     const Timers timers(count);
     const bool timed = !timers.ids.empty();
@@ -221,8 +222,8 @@ int main(int argc, char** argv) {
     const std::string_view duration = argc > 3 ? argv[3] : "0";
     const std::string_view rate = argc > 4 ? argv[4] : "60";
     if (argc < 3 || argc > 5 || match == std::end(cases) || (rate != "30" && rate != "60") ||
-        (duration != "0" && duration != "2" && duration != "8")) {
-        std::cerr << "Usage: graphics-check CASE NEW_DIRECTORY [0|2|8] [30|60]\n";
+        (duration != "0" && duration != "1/60" && duration != "2" && duration != "8")) {
+        std::cerr << "Usage: graphics-check CASE NEW_DIRECTORY [0|1/60|2|8] [30|60]\n";
         return 2;
     }
     std::error_code error;
@@ -234,7 +235,8 @@ int main(int argc, char** argv) {
     InitWindow(1920, 1080, "Long Exposure comparison");
     if (!IsWindowReady()) return 1;
     SetTargetFPS(60);
-    const bool success = run(*match, argv[2], duration[0] - '0', rate == "30" ? 30 : 60, boot);
+    const double shutter = duration == "1/60" ? 1. / 60 : duration[0] - '0';
+    const bool success = run(*match, argv[2], shutter, rate == "30" ? 30 : 60, boot);
     CloseWindow();
     if (!success) std::cerr << "Comparison failed or interrupted. Check drawable size and output files.\n";
     return success ? 0 : 1;
