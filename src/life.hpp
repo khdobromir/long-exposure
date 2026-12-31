@@ -76,6 +76,7 @@ public:
     Renderer(const Renderer&) = delete;
     Renderer& operator=(const Renderer&) = delete;
     [[nodiscard]] bool valid() const;
+    [[nodiscard]] const Mesh& mesh(const Actor& actor, bool overlay = false) const;
     void draw(const System& system, const View& view, const Lighting& lighting,
               bool coastal, const LightingMaps& maps) const;
 

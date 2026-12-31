@@ -767,6 +767,16 @@ Renderer::Renderer() : state_(std::make_unique<State>()) {
 Renderer::~Renderer() = default;
 bool Renderer::valid() const { return state_ && state_->good; }
 
+const Mesh& Renderer::mesh(const Actor& actor, bool overlay) const {
+    const auto& s = *state_;
+    if (actor.kind == Kind::tram) return overlay ? s.tram_shadow : s.trams[actor.style % 2];
+    if (actor.kind == Kind::ferry) return overlay ? s.wake : s.ferry;
+    if (overlay) return s.walker_shadow;
+    const unsigned pose = Vector3LengthSqr(actor.velocity) > .012f ?
+        static_cast<unsigned>(std::floor(actor.gait * static_cast<float>(poses))) % poses : poses;
+    return s.walkers[actor.style % 4][pose];
+}
+
 void Renderer::draw(const System& system,const View& view,const Lighting& l,bool coastal,
                     const LightingMaps& maps) const {
     if (!valid()) return;
@@ -791,10 +801,6 @@ void Renderer::draw(const System& system,const View& view,const Lighting& l,bool
         const float radius=actor.kind==Kind::walker ? 1.65f : actor.kind==Kind::tram ? 7.f : 10.f;
         if (distance>radius && Vector3DotProduct(Vector3Normalize(delta),forward) <
             std::cos((std::min(151.f,view.fov*1.90f)*.5f)*pi/180.f) - radius/distance) continue;
-        const auto& mesh=actor.kind==Kind::tram ? s.trams[actor.style%2] :
-            actor.kind==Kind::ferry ? s.ferry :
-                s.walkers[actor.style%4][Vector3LengthSqr(actor.velocity)>.012f ?
-                    static_cast<unsigned>(std::floor(actor.gait*static_cast<float>(poses)))%poses : poses];
         const int end=actor.forward ? 1 : -1;
         SetShaderValue(shader,s.active_end,&end,SHADER_UNIFORM_INT);
         if (distance < (actor.kind==Kind::walker ? 65.f : 420.f)) {
@@ -802,15 +808,13 @@ void Renderer::draw(const System& system,const View& view,const Lighting& l,bool
             SetShaderValue(shader,s.overlay_mode,&overlay,SHADER_UNIFORM_INT);
             rlDisableDepthMask();
             const auto p=actor.position+Vector3{0,actor.kind==Kind::ferry?.048f:.026f,0};
-            const auto& patch=actor.kind==Kind::ferry ? s.wake :
-                              actor.kind==Kind::tram ? s.tram_shadow : s.walker_shadow;
-            DrawMesh(patch,s.material,MatrixMultiply(MatrixRotateY(actor.yaw*pi/180.f),
+            DrawMesh(mesh(actor, true),s.material,MatrixMultiply(MatrixRotateY(actor.yaw*pi/180.f),
                                                      MatrixTranslate(p.x,p.y,p.z)));
             rlEnableDepthMask();
         }
         SetShaderValue(shader,s.overlay_mode,&off,SHADER_UNIFORM_INT);
         const auto pos=actor.position + Vector3{0,actor.kind==Kind::walker ? .022f : 0.f,0};
-        DrawMesh(mesh,s.material,MatrixMultiply(MatrixRotateY(actor.yaw*pi/180.f),
+        DrawMesh(mesh(actor),s.material,MatrixMultiply(MatrixRotateY(actor.yaw*pi/180.f),
                                               MatrixTranslate(pos.x,pos.y,pos.z)));
     }
     s.material.maps[MATERIAL_MAP_ROUGHNESS].texture = {};
