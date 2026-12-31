@@ -187,6 +187,8 @@ One unit is one metre. +Y is up. +X is local east (geographical west) and +Z is 
 
 ## Graphics checks and limitations
 
+See [Graphics diagnostics](docs/GRAPHICS_DIAGNOSTICS.md) for matched seed-42 views and photographs, Release frame timings, optional Tracy profiling and external RenderDoc captures.
+
 Enable the optional graphics tests in a graphical session (the option persists in that build tree):
 
 ```sh
