@@ -975,12 +975,12 @@ void TerrainScene::draw(const View& view, TerrainDisplay display, const Lighting
                             cast ? shadow_target_.texture : Texture2D{}, shadow_transform_};
     if (photographic && field().architecture() && !preview()) {
         maps.shopfronts = detailed_;
+        maps.grid = material_.maps[MATERIAL_MAP_OCCLUSION].texture;
+        maps.grain = material_.maps[MATERIAL_MAP_NORMAL].texture;
         if (display.life && display.life_renderer) {
             for (const auto& actor : display.life->actors()) {
                 if (actor.kind != life::Kind::tram || !actor.visible) continue;
-                // The two level tracks run along X. The body keeps +X forward at both termini.
-                maps.trams[maps.tram_count++] = {actor.position.x, actor.position.y, actor.position.z,
-                                                 actor.forward ? 1.f : -1.f};
+                maps.trams[maps.tram_count++] = life::tram_lights(actor);
                 if (maps.tram_count == maps.trams.size()) break;
             }
         }

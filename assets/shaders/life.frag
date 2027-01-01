@@ -6,6 +6,8 @@ uniform vec3 eye;
 uniform bool coastal;
 uniform int activeEnd, overlayMode;
 out vec4 finalColor;
+#define URBAN
+uniform sampler2D grainMap;
 @LIGHTING@
 
 void main() {

@@ -80,7 +80,7 @@ float nightLight() { return 1.-smoothstep(.17,.53,luminance(skyHorizon)); }
 uniform sampler2D lightGrid;
 uniform bool shopfronts;
 uniform int tramCount;
-uniform vec4 trams[2];
+uniform vec3 trams[6]; // centre and active lens pair per car
 
 // A rough horizontal reflector sees an elongated lobe in the source direction.
 float streak(vec3 d,vec3 ray,float width,float spread) {
@@ -99,11 +99,11 @@ vec3 streetLight(vec3 p,vec3 n,vec3 diffuse,vec3 eye,float wet,float rough) {
     ray.y=-ray.y;
     float spread=.17+.38*rough;
     if(film>0.) {
-        vec2 uv=p.xz*vec2(.045,.126);
-        float ripples=texture(grainMap,uv).r-.5;
-        float pools=texture(grainMap,p.xz/48.).r;
-        film*=smoothstep(.07,.82,pools+1.12*ripples)*(.38+1.22/(1.+ray.y*ray.y*6.));
-        ray.y+=.14*ripples;
+        float grain=texture(grainMap,p.xz/7.).r-.5;
+        float wear=texture(grainMap,p.xz/23.).r-.5;
+        film*=(.92+.48*grain+.23*wear)*(.45+.93/(1.+ray.y*ray.y*6.));
+        ray.y+=.028*grain;
+        n=normalize(n+vec3(grain,0.,wear)*.042);
     }
     // Cross-fade neighbouring selections only within half a metre of a cell edge.
     int side=textureSize(lightGrid,0).y;
@@ -139,20 +139,36 @@ vec3 streetLight(vec3 p,vec3 n,vec3 diffuse,vec3 eye,float wet,float rough) {
         }
     }
     for(int i=0;i<tramCount;i++) {
-        vec4 car=trams[i];
-        vec3 d=car.xyz+vec3(car.w*5.345,1.12,0)-p;
-        float ahead=-d.x*car.w;
-        if(ahead<0. || ahead>19. || abs(d.z)>6.) continue;
-        if(film>0.) {
-            float pair=streak(d+vec3(0,0,.63),ray,.09,spread*.72)
-                      +streak(d-vec3(0,0,.63),ray,.09,spread*.72);
-            glint+=vec3(1.,.60,.23)*pair*2.7*(1.-smoothstep(3.,6.,abs(d.z)))*(1.-smoothstep(10.,19.,ahead));
+        vec3 a=trams[3*i+1],b=trams[3*i+2];
+        vec3 center=.5*(a+b);
+        vec2 axis=normalize(center.xz-trams[3*i].xz);
+        vec3 delta=p-center;
+        float ahead=dot(delta.xz,axis);
+        if(ahead<=0. || dot(delta,delta)>400.) continue;
+        vec3 beam=normalize(vec3(axis.x,-.18,axis.y));
+        vec3 v=normalize(eye-p);
+        float nv=max(.01,dot(n,v));
+        for(int j=0;j<2;j++) {
+            vec3 d=(j==0?a:b)-p;
+            float r2=max(.001,dot(d,d));
+            vec3 l=d*inversesqrt(r2);
+            float nl=dot(n,l);
+            float cone=smoothstep(.52,.92,dot(-l,beam));
+            if(nl<=0. || cone==0.) continue;
+            float power=cone*(1.-smoothstep(100.,324.,r2))*23./(3.+r2);
+            sum+=vec3(1.,.73,.39)*power*nl;
+            if(film<=0.) continue;
+            // GGX water film over aggregate. The finite lens sets a roughness floor.
+            vec3 h=normalize(l+v);
+            float nh=clamp(dot(n,h),0.,1.);
+            float alpha=mix(.105,.035,smoothstep(.05,.7,wet))*(.73+.36*rough);
+            float a2=alpha*alpha+.0025/r2;
+            float q=1.+(a2-1.)*nh*nh;
+            float distribution=a2/(3.141593*q*q);
+            float fresnel=.021+.979*pow(1.-clamp(dot(h,v),0.,1.),5.);
+            float visibility=.5/(nl*sqrt(a2+(1.-a2)*nv*nv)+nv*sqrt(a2+(1.-a2)*nl*nl));
+            glint+=vec3(1.,.66,.29)*(.32*power*nl*distribution*visibility*fresnel);
         }
-        float cone=smoothstep(.0,.84,ahead)*(1.-smoothstep(.75,1.75,abs(d.z)/(.77+.15*ahead)));
-        cone*=smoothstep(-.52,.36,d.y)*(1.-smoothstep(11.,19.,ahead));
-        float r2=dot(d,d);
-        float ndl=max(0.,dot(n,d))*inversesqrt(.03+r2);
-        sum+=vec3(1.,.76,.42)*cone*ndl*46./(5.+r2);
     }
     return sum*diffuse+glint*film;
 }
@@ -163,8 +179,8 @@ vec3 litSurface(vec3 base,vec3 n,vec3 p,vec3 eye,float roughness,float wetRespon
     float wet=weather.z*wetResponse;
 #ifdef URBAN
     if(wet>.015 && n.y>.62) {
-        float puddle=texture(grainMap,p.xz/66.).r;
-        wet=clamp(wet*(.71+.63*puddle),0.,1.);
+        float puddle=texture(grainMap,p.xz/27.).r;
+        wet=clamp(wet*(.88+.24*puddle),0.,1.);
     }
 #endif
     float snow=weather.w*snowResponse*smoothstep(.48,.92,n.y);

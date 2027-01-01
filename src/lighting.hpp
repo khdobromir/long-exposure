@@ -26,12 +26,17 @@ struct Lighting {
     bool cast_shadows{true}; // optional low-load mode; all materials/ambient/weather remain
 };
 
+struct TramLights {
+    Vector3 center, left, right;
+};
+
 // Borrowed for a draw. Empty handles select uniform weather or unshadowed light.
 struct LightingMaps {
     Texture2D weather{}, shadow{};
     Matrix transform{};
     bool shopfronts{};
-    std::array<Vector4, 2> trams{};
+    std::array<TramLights, 2> trams{};
+    Texture2D grid{}, grain{};
     std::size_t tram_count{};
 };
 

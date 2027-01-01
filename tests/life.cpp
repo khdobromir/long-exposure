@@ -80,6 +80,14 @@ void check_city(terrain::Seed seed) {
             check(std::isfinite(a.yaw) && a.gait>=0 && a.gait<1.f,"pose phase invalid");
             moved[n]=moved[n]||dx>.018f;stopped[n]=stopped[n]||vel<.002f;
             back[n]=back[n]||!a.forward;out[n]=out[n]||a.forward;
+            if (a.kind==life::Kind::tram) {
+                const auto pair=life::tram_lights(a);
+                const auto offset=(pair.left+pair.right)*.5f-a.position;
+                check(std::abs(offset.x-(a.forward?5.345f:-5.345f))<.001f &&
+                      std::abs(offset.y-1.12f)<.001f && std::abs(offset.z)<.001f &&
+                      std::abs(Vector3Distance(pair.left,pair.right)-1.26f)<.001f,
+                      "headlight pair detached from active cab");
+            }
             prev[n]=a.position;
             if (a.kind==life::Kind::walker) {
                 for (std::size_t k=n+1;k<actors.size();++k) {

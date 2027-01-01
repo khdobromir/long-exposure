@@ -43,7 +43,8 @@ void Illumination::apply(const Lighting& light, const LightingMaps& maps) const 
     const int shops = maps.shopfronts, count = static_cast<int>(maps.tram_count);
     set(shopfronts, &shops, SHADER_UNIFORM_INT);
     set(tram_count, &count, SHADER_UNIFORM_INT);
-    if (count && trams >= 0) SetShaderValueV(shader, trams, maps.trams.data(), SHADER_UNIFORM_VEC4, count);
+    static_assert(sizeof(TramLights) == 9 * sizeof(float));
+    if (count && trams >= 0) SetShaderValueV(shader, trams, maps.trams.data(), SHADER_UNIFORM_VEC3, 3*count);
     const int linear = light.linear_output;
     set(linear_output, &linear, SHADER_UNIFORM_INT);
     set(region, &has_grid, SHADER_UNIFORM_INT);

@@ -487,6 +487,8 @@ Color color(int r,int g,int b,int finish=255) {
             static_cast<unsigned char>(b),static_cast<unsigned char>(finish)};
 }
 
+constexpr Vector3 lens{.63f,1.12f,5.345f};
+
 Mesh wagon(bool forest) {
     MeshData m;
     const auto trim = forest ? color(43,104,75) : color(38,121,125);
@@ -516,9 +518,9 @@ Mesh wagon(bool forest) {
         for (int n = 0; n < 3; ++n)
             m.box({.035f + .11f*static_cast<float>(n),3.105f,end*5.27f},
                   {.065f,.082f,.035f},color(223,211,168,173));
-        for (float x : {-.63f,.63f}) {
-            m.tube({x,1.12f,end*5.24f},{x,1.12f,end*5.31f},.155f,.148f,rubber,16);
-            m.tube({x,1.12f,end*5.31f},{x,1.12f,end*5.345f},.106f,.09f,
+        for (float x : {-lens.x,lens.x}) {
+            m.tube({x,lens.y,end*5.24f},{x,lens.y,end*5.31f},.155f,.148f,rubber,16);
+            m.tube({x,lens.y,end*5.31f},{x,lens.y,end*lens.z},.106f,.09f,
                    color(225,213,167,end > 0 ? 40 : 60),14);
         }
         m.box({0,.61f,end*5.32f},{1.88f,.14f,.22f},steel);
@@ -715,6 +717,15 @@ Mesh foam_trace() {
 constexpr unsigned poses=16;
 } // namespace
 
+TramLights tram_lights(const Actor& tram) {
+    const auto rotation = MatrixRotateY(tram.yaw * DEG2RAD);
+    const float end = tram.forward ? 1.f : -1.f;
+    const auto at = [&](float x) {
+        return tram.position + Vector3Transform({x, lens.y, end*lens.z}, rotation);
+    };
+    return {tram.position, at(-lens.x), at(lens.x)};
+}
+
 struct Renderer::State {
     Material material{};
     std::array<Mesh,2> trams{};
@@ -734,6 +745,7 @@ struct Renderer::State {
         illumination.bind(shader);
         eye = GetShaderLocation(shader, "eye");
         coast = GetShaderLocation(shader, "coastal");
+        shader.locs[SHADER_LOC_MAP_NORMAL] = GetShaderLocation(shader, "grainMap");
         active_end = GetShaderLocation(shader, "activeEnd");
         overlay_mode = GetShaderLocation(shader, "overlayMode");
         if (eye < 0 || coast < 0 || active_end < 0 || overlay_mode < 0 ||
@@ -775,6 +787,8 @@ void Renderer::draw(const System& system,const View& view,const Lighting& l,bool
     s.illumination.apply(l, maps);
     s.material.maps[MATERIAL_MAP_ROUGHNESS].texture = maps.weather;
     s.material.maps[MATERIAL_MAP_EMISSION].texture = maps.shadow;
+    s.material.maps[MATERIAL_MAP_OCCLUSION].texture = maps.grid;
+    s.material.maps[MATERIAL_MAP_NORMAL].texture = maps.grain;
     const int c=coastal, off=0;
     SetShaderValue(shader,s.eye,&view.position,SHADER_UNIFORM_VEC3);
     SetShaderValue(shader,s.coast,&c,SHADER_UNIFORM_INT);
@@ -815,5 +829,7 @@ void Renderer::draw(const System& system,const View& view,const Lighting& l,bool
     }
     s.material.maps[MATERIAL_MAP_ROUGHNESS].texture = {};
     s.material.maps[MATERIAL_MAP_EMISSION].texture = {};
+    s.material.maps[MATERIAL_MAP_OCCLUSION].texture = {};
+    s.material.maps[MATERIAL_MAP_NORMAL].texture = {};
 }
 } // namespace life

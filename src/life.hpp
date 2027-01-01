@@ -25,6 +25,8 @@ struct Actor {
     bool forward{true}; // active end of a double-ended vehicle
 };
 
+[[nodiscard]] TramLights tram_lights(const Actor& tram);
+
 struct Route {
     Kind kind{};
     roads::Id source{roads::missing}; // edge backing a pedestrian path, if applicable
