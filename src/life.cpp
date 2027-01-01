@@ -739,7 +739,7 @@ struct Renderer::State {
     std::array<std::array<Mesh,poses+1>,4> walkers{};
     Mesh lamps{}, ferry{}, tram_shadow{}, walker_shadow{}, wake{};
     Illumination illumination;
-    int eye{-1}, coast{-1}, active_end{-1}, overlay_mode{-1}, lens_weight{-1};
+    int eye{-1}, coast{-1}, active_end{-1}, overlay_mode{-1}, motion_weight{-1};
     bool good{};
     State() {
         const auto dir = std::filesystem::path(GetApplicationDirectory()) / "assets" / "shaders";
@@ -753,10 +753,13 @@ struct Renderer::State {
         eye = GetShaderLocation(shader, "eye");
         coast = GetShaderLocation(shader, "coastal");
         shader.locs[SHADER_LOC_MAP_NORMAL] = GetShaderLocation(shader, "grainMap");
+        shader.locs[SHADER_LOC_MAP_DIFFUSE] = GetShaderLocation(shader,"worldColor");
+        shader.locs[SHADER_LOC_MAP_SPECULAR] = GetShaderLocation(shader,"worldDepth");
         active_end = GetShaderLocation(shader, "activeEnd");
         overlay_mode = GetShaderLocation(shader, "overlayMode");
-        lens_weight = GetShaderLocation(shader,"lensWeight");
-        if (lens_weight < 0 || eye < 0 || coast < 0 || active_end < 0 || overlay_mode < 0 ||
+        motion_weight = GetShaderLocation(shader,"motionWeight");
+        if (shader.locs[SHADER_LOC_MAP_DIFFUSE] < 0 || shader.locs[SHADER_LOC_MAP_SPECULAR] < 0 ||
+            motion_weight < 0 || eye < 0 || coast < 0 || active_end < 0 || overlay_mode < 0 ||
             shader.locs[SHADER_LOC_MAP_ROUGHNESS] < 0 || shader.locs[SHADER_LOC_MAP_EMISSION] < 0 ||
             illumination.shadow_transform < 0) return;
         for (std::size_t i=0;i<trams.size();++i) trams[i]=wagon(i==0);
@@ -807,29 +810,6 @@ void Renderer::draw(const System& system,const View& view,const Lighting& l,bool
     const float yaw=view.yaw*pi/180.f, pitch=view.pitch*pi/180.f;
     const Vector3 forward{std::sin(yaw)*std::cos(pitch),std::sin(pitch),
                           -std::cos(yaw)*std::cos(pitch)};
-    const auto draw_actor = [&](const Actor& actor,float distance) {
-        const auto& mesh=actor.kind==Kind::tram ? s.trams[actor.style%2] :
-            actor.kind==Kind::ferry ? s.ferry :
-                s.walkers[actor.style%4][Vector3LengthSqr(actor.velocity)>.012f ?
-                    static_cast<unsigned>(std::floor(actor.gait*static_cast<float>(poses)))%poses : poses];
-        const int end=actor.forward ? 1 : -1;
-        SetShaderValue(shader,s.active_end,&end,SHADER_UNIFORM_INT);
-        if (distance < (actor.kind==Kind::walker ? 65.f : 420.f)) {
-            const int overlay=actor.kind==Kind::ferry ? 2 : 1;
-            SetShaderValue(shader,s.overlay_mode,&overlay,SHADER_UNIFORM_INT);
-            rlDisableDepthMask();
-            const auto p=actor.position+Vector3{0,actor.kind==Kind::ferry?.048f:.026f,0};
-            const auto& patch=actor.kind==Kind::ferry ? s.wake :
-                              actor.kind==Kind::tram ? s.tram_shadow : s.walker_shadow;
-            DrawMesh(patch,s.material,MatrixMultiply(MatrixRotateY(actor.yaw*pi/180.f),
-                                                     MatrixTranslate(p.x,p.y,p.z)));
-            rlEnableDepthMask();
-        }
-        SetShaderValue(shader,s.overlay_mode,&off,SHADER_UNIFORM_INT);
-        const auto pos=actor.position + Vector3{0,actor.kind==Kind::walker ? .022f : 0.f,0};
-        DrawMesh(mesh,s.material,MatrixMultiply(MatrixRotateY(actor.yaw*pi/180.f),
-                                              MatrixTranslate(pos.x,pos.y,pos.z)));
-    };
     const auto actors=system.actors();
     const auto* photo=l.photo;
     std::array<std::size_t,2> moving{};
@@ -845,6 +825,17 @@ void Renderer::draw(const System& system,const View& view,const Lighting& l,bool
         const float radius=actor.kind==Kind::walker ? 1.65f : actor.kind==Kind::tram ? 8.f : 10.f;
         if (distance>radius && Vector3DotProduct(Vector3Normalize(delta),forward) <
             std::cos((std::min(151.f,view.fov*1.90f)*.5f)*pi/180.f) - radius/distance) continue;
+        if (distance < (actor.kind==Kind::walker ? 65.f : 420.f)) {
+            const int overlay=actor.kind==Kind::ferry ? 2 : 1;
+            SetShaderValue(shader,s.overlay_mode,&overlay,SHADER_UNIFORM_INT);
+            rlDisableDepthMask();
+            const auto p=actor.position+Vector3{0,actor.kind==Kind::ferry?.048f:.026f,0};
+            const auto& patch=actor.kind==Kind::ferry ? s.wake :
+                              actor.kind==Kind::tram ? s.tram_shadow : s.walker_shadow;
+            DrawMesh(patch,s.material,MatrixMultiply(MatrixRotateY(actor.yaw*pi/180.f),
+                                                     MatrixTranslate(p.x,p.y,p.z)));
+            rlEnableDepthMask();
+        }
         if (photo && photo->integral && photo->weight>0 && actor.kind==Kind::tram && count<moving.size()) {
             const auto first=system.sample_at(i,photo->time(system.seconds(),0));
             const auto last=system.sample_at(i,photo->time(system.seconds(),1));
@@ -853,43 +844,78 @@ void Renderer::draw(const System& system,const View& view,const Lighting& l,bool
                 continue;
             }
         }
-        draw_actor(actor,distance);
+        const auto& mesh=actor.kind==Kind::tram ? s.trams[actor.style%2] :
+            actor.kind==Kind::ferry ? s.ferry :
+                s.walkers[actor.style%4][Vector3LengthSqr(actor.velocity)>.012f ?
+                    static_cast<unsigned>(std::floor(actor.gait*static_cast<float>(poses)))%poses : poses];
+        const int end=actor.forward ? 1 : -1;
+        SetShaderValue(shader,s.active_end,&end,SHADER_UNIFORM_INT);
+        SetShaderValue(shader,s.overlay_mode,&off,SHADER_UNIFORM_INT);
+        const auto pos=actor.position + Vector3{0,actor.kind==Kind::walker ? .022f : 0.f,0};
+        DrawMesh(mesh,s.material,MatrixMultiply(MatrixRotateY(actor.yaw*pi/180.f),
+                                              MatrixTranslate(pos.x,pos.y,pos.z)));
     }
 
-    // Near-track bodies also screen the far lenses. Opaque world depth is shared.
-    if (count==2 && std::abs(actors[moving[1]].position.z-view.position.z) <
-                    std::abs(actors[moving[0]].position.z-view.position.z))
-        std::swap(moving[0],moving[1]);
-    for (std::size_t k=0; k<count; ++k) {
-        const auto i=moving[k];
+    // Keep only the nearest car surface per subinterval. Add its difference
+    // from the unmodified world, which the camera integrates once afterwards.
+    if (count) {
+        if (count==2 && std::abs(actors[moving[1]].position.z-view.position.z) <
+                        std::abs(actors[moving[0]].position.z-view.position.z))
+            std::swap(moving[0],moving[1]);
         const auto scene=rlGetActiveFramebuffer();
         rlEnableFramebuffer(photo->integral);
-        rlDisableDepthMask();
+        const auto white=s.material.maps[MATERIAL_MAP_DIFFUSE].texture;
+        s.material.maps[MATERIAL_MAP_DIFFUSE].texture=photo->color;
+        s.material.maps[MATERIAL_MAP_SPECULAR].texture=photo->depth;
         BeginBlendMode(BLEND_ADDITIVE);
-        const int steps=std::max(1,static_cast<int>(std::ceil(photo->weight*960.f)));
+        const int steps=std::max(1,static_cast<int>(std::ceil(photo->weight*240.f)));
         const float weight=photo->weight/static_cast<float>(steps);
-        SetShaderValue(shader,s.lens_weight,&weight,SHADER_UNIFORM_FLOAT);
+        constexpr int subdivisions=4;
+        const float bulb=weight/subdivisions, correction=-weight, normal=0.f;
         SetShaderValue(shader,s.overlay_mode,&off,SHADER_UNIFORM_INT);
-        for (int step=0; step<steps; ++step) {
-            const auto pose=system.sample_at(i,photo->time(system.seconds(),(step+.5)/steps));
+        const auto draw = [&](const Mesh& mesh,const Actor& pose,float angle) {
             const auto p=pose.position;
-            const auto axis=Vector3Transform({0,0,1},MatrixRotateY(pose.yaw*DEG2RAD));
-            const float along=Vector3DotProduct(view.position-p,axis);
-            if (std::abs(along)<5.31f) continue;
-            const int head=(along>0)==pose.forward ? 1 : -1;
-            SetShaderValue(shader,s.active_end,&head,SHADER_UNIFORM_INT);
-            const auto rotation=MatrixRotateY((pose.yaw+(along>0 ? 0.f : 180.f))*DEG2RAD);
-            DrawMesh(s.lamps,s.material,MatrixMultiply(rotation,MatrixTranslate(p.x,p.y,p.z)));
+            DrawMesh(mesh,s.material,MatrixMultiply(MatrixRotateY(angle*DEG2RAD),MatrixTranslate(p.x,p.y,p.z)));
+        };
+        for (int step=0; step<steps; ++step) {
+            rlColorMask(false,false,false,false);
+            rlClearScreenBuffers();
+            std::array<Actor,2> cars{};
+            for (std::size_t k=0; k<count; ++k) {
+                const auto i=moving[k];
+                // The nearer track already occupies depth when the far lenses arrive.
+                rlColorMask(true,true,true,true);
+                rlDisableDepthMask();
+                SetShaderValue(shader,s.motion_weight,&bulb,SHADER_UNIFORM_FLOAT);
+                for (int j=0; j<subdivisions; ++j) {
+                    const double fraction=(step+(j+.5)/subdivisions)/steps;
+                    const auto pose=system.sample_at(i,photo->time(system.seconds(),fraction));
+                    const auto axis=Vector3Transform({0,0,1},MatrixRotateY(pose.yaw*DEG2RAD));
+                    const float along=Vector3DotProduct(view.position-pose.position,axis);
+                    if (std::abs(along)<5.31f) continue;
+                    const int head=(along>0)==pose.forward ? 1 : -1;
+                    SetShaderValue(shader,s.active_end,&head,SHADER_UNIFORM_INT);
+                    draw(s.lamps,pose,pose.yaw+(along>0 ? 0.f : 180.f));
+                }
+                rlEnableDepthMask();
+                rlColorMask(false,false,false,false);
+                SetShaderValue(shader,s.motion_weight,&normal,SHADER_UNIFORM_FLOAT);
+                auto& pose=cars[k];
+                pose=system.sample_at(i,photo->time(system.seconds(),(step+.5)/steps));
+                draw(s.trams[pose.style%2],pose,pose.yaw);
+            }
+            rlColorMask(true,true,true,true);
+            rlDisableDepthMask();
+            SetShaderValue(shader,s.motion_weight,&correction,SHADER_UNIFORM_FLOAT);
+            for (std::size_t k=0; k<count; ++k)
+                draw(s.trams[cars[k].style%2],cars[k],cars[k].yaw);
+            rlEnableDepthMask();
         }
         EndBlendMode();
-        rlEnableDepthMask();
+        SetShaderValue(shader,s.motion_weight,&normal,SHADER_UNIFORM_FLOAT);
+        s.material.maps[MATERIAL_MAP_DIFFUSE].texture=white;
+        s.material.maps[MATERIAL_MAP_SPECULAR].texture={};
         rlEnableFramebuffer(scene);
-        // Keep opaque lens coverage without adding the sampled emission twice.
-        const float dark=-1.f, normal=0.f;
-        SetShaderValue(shader,s.lens_weight,&dark,SHADER_UNIFORM_FLOAT);
-        const auto pose=system.sample_at(i,photo->time(system.seconds(),.5));
-        draw_actor(pose,Vector3Distance(pose.position,view.position));
-        SetShaderValue(shader,s.lens_weight,&normal,SHADER_UNIFORM_FLOAT);
     }
     s.material.maps[MATERIAL_MAP_ROUGHNESS].texture = {};
     s.material.maps[MATERIAL_MAP_EMISSION].texture = {};

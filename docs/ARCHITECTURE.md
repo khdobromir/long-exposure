@@ -104,7 +104,10 @@ A fixed-capacity emitter array avoids a per-frame heap allocation.
 `photography::Camera` prepares shader programs on viewfinder entry. Compatible floating-point
 targets are reused between shots and released on exit from the camera. The observer remains
 still during exposure while scene clocks advance. Prepare the shadow cache before entering the
-photo FBO to avoid nested raylib texture modes. Scene-linear RGBA16F samples feed one additive RGBA32F integral. Preview and review apply the display curve after time normalization and ISO. No HUD or diagnostic labels enter the exposure.
+photo FBO to avoid nested raylib texture modes. The camera lends scene colour and depth to the actor renderer during capture.
+Within the Actors pass, moving cars use the independent depth attachment on the RGBA32F integral
+to resolve time-weighted coverage against the RGBA16F world. The camera adds the world once.
+[Photography](PHOTOGRAPHY.md) describes the frame interval, weights and limitations. Preview and review apply the display curve after time normalization and ISO. No HUD or diagnostic labels enter the exposure.
 The main thread owns a single CPU readback until a worker finishes publishing the image and
 sidecar. [Photography](PHOTOGRAPHY.md) details integration and publication. The gallery loads
 one saved PNG at a time.

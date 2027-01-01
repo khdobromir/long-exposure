@@ -18,8 +18,8 @@ character or vehicle asset is required.
   6.8 m inside each detailed endpoint. A bounded trapezoidal speed profile
   accelerates at 1.1 m/s², cruises at no more than 6.2 m/s and stops for roughly
   five to seven seconds at the two interior pauses and ends. The vehicle itself
-  does not spin around; its active white front and red rear lamps switch after
-  the terminal dwell. The current finite district has neither an operating
+  does not spin around; its active white front and red rear lamps switch shortly before
+  the terminal dwell ends. The current finite district has neither an operating
   depot/turnout nor passenger boarding. Each track has one reversible shuttle.
 - Street actors choose one short, deterministic walk on a genuine graph edge.
   The candidate order favours pedestrian links and stairs, then quieter
@@ -45,10 +45,9 @@ character or vehicle asset is required.
   Every actor evaluates a deterministic trip phase in double-precision
   wall-clock time. No scheduled movement is multiplied by the accelerated
   sun, season or weather clock. Unfocused updates stop; an unusually long
-  frame contributes at most 0.1 s, consistent with observer movement. Draw
-  only uses the current immutable view. Long-exposure photographs therefore
-  integrate the genuine changing positions and vehicle lamps, rather than a
-  simulated blur streak added by the renderer.
+  frame contributes at most 0.1 s, consistent with observer movement. The renderer can
+  evaluate the same journey at any time within the accepted exposure step.
+  This leaves the service clock, actor identities and audio state unchanged.
 
 ## Rendering and boundaries
 
@@ -62,9 +61,10 @@ and sample regional conditions at their world positions. They contribute
 no casters to the atlas. Tram bodies and bogies cast approximate directional shadows on terrain and buildings through a separate receiver test. Turning shadows off retains local weather and sunlight.
 The actor material borrows the same textures as buildings for the duration of a
 draw. Broken actor shaders or meshes stop startup with a diagnostic. The renderer builds one set of GPU meshes once, releases
-them before window shutdown, culls distant/off-frame subjects and submits
-only one opaque mesh plus at most one simple low-poly overlay per visible
-actor. No per-frame mesh uploads or moving actor allocation are needed.
+them before window shutdown, culls distant/off-frame subjects and ordinarily
+submits one opaque mesh and at most one contact or foam overlay per actor.
+[Long exposures](PHOTOGRAPHY.md) resample visible moving tram meshes and
+their lenses against the scene depth. No per-frame mesh uploads or moving actor allocation are needed.
 
 As an observer's game, the city currently does not simulate traffic
 collisions, damage, boarding, interactive NPCs, vehicle horns or navigation

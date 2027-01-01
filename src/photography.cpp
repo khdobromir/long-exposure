@@ -134,21 +134,24 @@ bool Camera::allocate() {
     release();
     width_ = width;
     height_ = height;
-    // The integral borrows opaque depth for the moving lenses.
-    scene_ = LoadRenderTextureEx(width_, height_, PIXELFORMAT_UNCOMPRESSED_R16G16B16A16);
-    integral_ = color_buffer(width_, height_, PIXELFORMAT_UNCOMPRESSED_R32G32B32A32);
+    scene_ = color_buffer(width_, height_, PIXELFORMAT_UNCOMPRESSED_R16G16B16A16);
+    if (!scene_.id) return false;
+    // Moving geometry samples world depth while resolving its own nearest surface.
+    scene_.depth.id = rlLoadTextureDepth(width_, height_, false);
+    if (!scene_.depth.id) return false;
+    rlFramebufferAttach(scene_.id, scene_.depth.id, RL_ATTACHMENT_DEPTH, RL_ATTACHMENT_TEXTURE2D, 0);
+    integral_ = LoadRenderTextureEx(width_, height_, PIXELFORMAT_UNCOMPRESSED_R32G32B32A32);
     final_ = color_buffer(width_, height_, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
-    if (!IsRenderTextureValid(scene_) || !rlFramebufferComplete(scene_.id) || !integral_.id ||
-        !final_.id) return false;
-    rlFramebufferAttach(integral_.id, scene_.depth.id, RL_ATTACHMENT_DEPTH, RL_ATTACHMENT_RENDERBUFFER, 0);
-    if (!scene_.depth.id || !rlFramebufferComplete(integral_.id)) return false;
+    if (!rlFramebufferComplete(scene_.id) || !IsRenderTextureValid(integral_) ||
+        !rlFramebufferComplete(integral_.id) || !final_.id) return false;
 #ifdef LE_GL_MARKERS
     markers::texture(scene_.texture.id, "Photo scene");
+    markers::texture(scene_.depth.id, "Opaque scene depth");
     markers::texture(integral_.texture.id, "Light integral");
     markers::texture(final_.texture.id, "Review and export");
 #endif
-    SetTextureFilter(scene_.texture, TEXTURE_FILTER_POINT);
-    SetTextureWrap(scene_.texture, TEXTURE_WRAP_CLAMP);
+    SetTextureFilter(integral_.texture, TEXTURE_FILTER_POINT);
+    SetTextureWrap(integral_.texture, TEXTURE_WRAP_CLAMP);
     SetTextureFilter(final_.texture, TEXTURE_FILTER_BILINEAR);
     return true;
 }
@@ -158,9 +161,6 @@ void Camera::release() {
         EndTextureMode();
         inside_scene_ = false;
     }
-    // rlUnloadFramebuffer deletes attached depth storage.
-    if (integral_.id)
-        rlFramebufferAttach(integral_.id, 0, RL_ATTACHMENT_DEPTH, RL_ATTACHMENT_RENDERBUFFER, 0);
     dispose(scene_);
     dispose(integral_);
     dispose(final_);
@@ -201,7 +201,7 @@ const ExposureFrame* Camera::begin_scene(float real_frame_seconds) {
     if (!capturing() || inside_scene_) return nullptr;
     const float step = std::isfinite(real_frame_seconds) ? std::clamp(real_frame_seconds, 0.f, .1f) : 0.f;
     frame_ = {step, exposure_.sample(step),
-              shutter_seconds() > 1./60. ? integral_.id : 0};
+              shutter_seconds() > 1./60. ? integral_.id : 0, scene_.texture, scene_.depth};
     BeginTextureMode(scene_);
     inside_scene_ = true;
     return &frame_;

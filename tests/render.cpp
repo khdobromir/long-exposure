@@ -321,7 +321,7 @@ bool check_coast() {
     life::System life;
     life.rebuild(scene.field(), scene.graph(), 42);
     life::Renderer actors;
-    if (!actors.valid() || !check_receivers(life, actors)) return false;
+    if (life.actors().size()<2 || !actors.valid() || !check_receivers(life, actors)) return false;
     TerrainDisplay storm;
     storm.weather = &climate;
     storm.life = &life;

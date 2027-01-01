@@ -5,13 +5,20 @@ in vec4 finishColor;
 uniform vec3 eye;
 uniform bool coastal;
 uniform int activeEnd, overlayMode;
-uniform float lensWeight;
+uniform float motionWeight; // positive for additive lenses, negative for body replacement
+uniform sampler2D worldColor,worldDepth;
 out vec4 finalColor;
 #define URBAN
 uniform sampler2D grainMap;
 @LIGHTING@
 
 void main() {
+    ivec2 pixel=ivec2(gl_FragCoord.xy);
+    // Only additive passes read world depth. Zero keeps early car depth rejection available.
+    if(motionWeight!=0. && gl_FragCoord.z>texelFetch(worldDepth,pixel,0).r) {
+        finalColor=vec4(0.);
+        return;
+    }
     if(overlayMode!=0) {
         vec3 base=finishColor.rgb;
         vec3 light=overlayMode==1 ? linearRGB(base) : litSurface(base,vec3(0,1,0),position,eye,.79,.07,0.);
@@ -24,8 +31,10 @@ void main() {
         bool head=(finish==40 && activeEnd>0)||(finish==60 && activeEnd<0);
         vec3 bulb=head ? vec3(1.,.61,.21) : vec3(1.,.028,.008);
         vec3 light=bulb*(head ? 2.+28.*night : .82+6.*night);
-        float weight=lensWeight==0. ? 1. : max(lensWeight,0.);
-        finalColor=vec4(atmospheric(light,position,eye,coastal)*weight,1.);
+        vec3 emission=atmospheric(light,position,eye,coastal);
+        if(motionWeight>0.) emission*=motionWeight;
+        if(motionWeight<0.) emission=motionWeight*texelFetch(worldColor,pixel,0).rgb;
+        finalColor=vec4(emission,1.);
         return;
     }
     vec3 n=normalize(normal);
@@ -42,5 +51,7 @@ void main() {
     } else if(finish==145 || finish==173) {
         value=mix(value,linearRGB(base)*2.,.35+.65*night);
     }
-    finalColor=vec4(atmospheric(value,position,eye,coastal),1.);
+    value=atmospheric(value,position,eye,coastal);
+    if(motionWeight<0.) value=(texelFetch(worldColor,pixel,0).rgb-value)*motionWeight;
+    finalColor=vec4(value,1.);
 }

@@ -8,6 +8,7 @@
 struct ExposureFrame {
     float step{}, weight{};
     unsigned integral{};
+    Texture2D color{}, depth{};
 
     [[nodiscard]] double time(double now, double fraction) const {
         return std::max(0., now-step) + fraction*weight;

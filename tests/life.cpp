@@ -81,6 +81,11 @@ void check_city(terrain::Seed seed) {
             moved[n]=moved[n]||dx>.018f;stopped[n]=stopped[n]||vel<.002f;
             back[n]=back[n]||!a.forward;out[n]=out[n]||a.forward;
             if (a.kind==life::Kind::tram) {
+                const auto begin=life.sample_at(n,life.seconds()-.1f);
+                const auto mid=life.sample_at(n,life.seconds()-.05f);
+                check(begin.position==prev[n] && mid.id==a.id &&
+                      horizontal(mid.position-prev[n])+horizontal(a.position-mid.position)<=dx+.001f,
+                      "render-only poses must stay on the same continuous service");
                 const auto pair=life::tram_lights(a);
                 const auto offset=(pair.left+pair.right)*.5f-a.position;
                 check(std::abs(offset.x-(a.forward?5.345f:-5.345f))<.001f &&

@@ -41,12 +41,12 @@ struct CameraCheck {
         city.rebuild(district.field,network.graph,42);
         life::Renderer renderer;
         require(renderer.valid() && city.actors().size()>=2, "Tram test service");
-        const auto target=life::tram_lights(city.sample_at(1,.5)).left;
-        const View view{target+Vector3{6,0,6},-45,0,28};
         Camera camera;
         camera.enter();
         camera.change_shutter(3); // one second
         const auto shoot = [&](int hz, bool pole) {
+            const auto target=life::tram_lights(city.sample_at(1,city.seconds()+.5)).left;
+            const View view{target+Vector3{6,0,6},-45,0,28};
             camera.cancel();
             require(camera.start(view,42,{},0), "Tram exposure");
             auto service=city;
@@ -72,9 +72,10 @@ struct CameraCheck {
                 require(camera.save(output / (pole ? "pole" : "clear")) && camera.finish_save(true),
                         "Tram test export");
             }
-            std::array<float,360> row{};
+            std::array<float,720> row{};
             glBindFramebuffer(GL_READ_FRAMEBUFFER,camera.integral_.id);
             glReadPixels(0,120,360,1,GL_RED,GL_FLOAT,row.data());
+            glReadPixels(0,190,360,1,GL_RED,GL_FLOAT,row.data()+360); // windows
             glBindFramebuffer(GL_READ_FRAMEBUFFER,0);
             return row;
         };
@@ -86,8 +87,20 @@ struct CameraCheck {
             energy+=fast[x];
             error+=std::abs(slow[x]-fast[x]);
         }
+        float windows=0, difference=0;
+        for (std::size_t x=360; x<slow.size(); ++x) {
+            windows+=fast[x];
+            difference+=std::abs(slow[x]-fast[x]);
+        }
+        std::printf("Window energy %.4f, relative error %.6f\n",windows,difference/windows);
+        require(windows>1 && difference<.01f*windows, "Time-weighted tram windows at both rates");
         std::printf("Tram trail minimum %.4f, pole %.4f, relative row error %.5f\n",minimum,leak,error/energy);
         require(minimum>.3f && leak<.001f && error<.03f*energy, "Continuous depth-tested tram exposure");
+        for (int i=0; i<900 && Vector3LengthSqr(city.actors()[1].velocity)>0; ++i) city.update(.1f,true);
+        require(city.actors()[1].position==city.sample_at(1,city.seconds()+1).position, "Station dwell");
+        const auto stopped=shoot(60,false);
+        std::printf("Stationary core %.4f\n",stopped[180]);
+        require(stopped[180]>25 && stopped[180]<30.1f && stopped[145]<1, "Single sharp stationary lamp");
     }
 
     static void hdr() {
