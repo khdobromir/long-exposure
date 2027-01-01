@@ -22,6 +22,7 @@ Arguments are `CASE NEW_DIRECTORY [0|1/60|2|8] [30|60]`. Zero (default) observes
 
 - Seed 42 starts with actors, water and architectural elapsed time at zero. Solar time stays fixed while weather advances independently. The 60 warm-up frames hold the initial state, including the still in `view.png`.
 - At day 188, 21.2 JST, `wet`, `rain` and `street` use the same tram viewpoint at weather seconds 195, 0 and 360. Try `shop`, `passage` or `elevated` for alternate compositions. Daylight controls are `day` (approach), `stairs` and `exit` (quay). The late-afternoon `harbour` view looks across the roofs toward the channel. Exact poses are in [graphics_check.cpp](../tools/graphics_check.cpp).
+- Use `low` for paired reflections near the rails, `shutters` for the closed shop beside the tracks and `glaze` for a sloping tiled roof. The last two share the daylight clock of `day`. Local rainfall and wetness vary by position.
 - Compare `run.txt`, then the stills and the actual PNG/JSON pairs in `photographs/`. Match settings, clock inputs and phase. Check motion separately in the game. Different drivers may produce different pixels. The fixture omits player input, audio, journal and saved progress. It advances a fixed step even if the machine falls behind. Gameplay uses actual bounded frame intervals.
 
 ### Reading frames.csv
