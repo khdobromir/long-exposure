@@ -363,6 +363,18 @@ bool check_coast() {
     scene.toggle_detail();
     std::printf("Pavement red channel, tram %d/%d and shop %d/%d\n", beam.r, empty.r, spill.r, closed.r);
     if (beam.r < empty.r+24 || spill.r < closed.r+24 || spill.r <= spill.b) return false;
+    // A receiver beyond the rear cab lies in its afternoon shadow, outside the contact patch.
+    climate.set_hour(16);
+    climate.set_season_day(104);
+    climate.set_weather_seconds(1470);
+    const auto cab = life.actors()[1].position;
+    const auto sun = climate.sample({cab.x,cab.z}).solar.direction;
+    const View shadow{{cab.x-4.5f-2.5f*sun.x/sun.y,cab.y+2,cab.z-2.5f*sun.z/sun.y},0,-89,40};
+    const auto dark = pavement(shadow, storm), clear = pavement(shadow, quiet);
+    for (int i=0;i<20;++i) life.update(.1f,true);
+    const auto departed = pavement(shadow, storm);
+    std::printf("Tram shadow red channel %d/%d, after departure %d\n",dark.r,clear.r,departed.r);
+    if (dark.r+20 > clear.r || std::abs(departed.r-clear.r)>2) return false;
     const auto* planting = scene.field().plants();
     if (!planting || planting->plants.empty()) return false;
     const auto& tree = *std::ranges::max_element(planting->plants, {}, &vegetation::Plant::height);

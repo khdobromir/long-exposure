@@ -82,6 +82,39 @@ uniform bool shopfronts;
 uniform int tramCount;
 uniform vec3 trams[6]; // centre and active lens pair per car
 
+#ifdef TRAM_RECEIVER
+// A horizontal slice of the projected box has three pairs of parallel edges.
+float castBox(vec3 p,vec2 slope,vec2 size,float bottom,float top) {
+    if(p.y>=top) return 0.;
+    float low=max(0.,bottom-p.y),high=top-p.y;
+    vec2 shift=.5*(high-low)*slope;
+    vec2 q=p.xz+.5*(high+low)*slope;
+    vec2 edges=abs(q)-size-abs(shift);
+    vec2 side=vec2(-slope.y,slope.x)/max(.001,length(slope));
+    float diagonal=abs(dot(q,side))-dot(size,abs(side));
+    float d=max(edges.x,edges.y);
+    if(dot(slope,slope)>.000001) d=max(d,diagonal);
+    return 1.-smoothstep(-.075,.075,d);
+}
+
+float tramVisibility(vec3 p) {
+    float cover=0.;
+    for(int i=0;i<tramCount;i++) {
+        vec3 delta=p-trams[3*i];
+        if(delta.y<-.4 || delta.y>3.5 || dot(delta,delta)>4900.) continue;
+        vec2 axis=normalize(trams[3*i+1].xz-trams[3*i+2].xz);
+        mat2 local=mat2(-axis.y,axis.x,axis);
+        delta.xz=local*delta.xz;
+        vec2 slope=local*sunDirection.xz/sunDirection.y;
+        float body=castBox(delta,slope,vec2(5.18,1.11),.60,3.38);
+        for(int end=-1;end<=1;end+=2)
+            body=max(body,castBox(delta-vec3(float(end)*2.82,0,0),slope,vec2(.66,.83),.025,.65));
+        cover=max(cover,body);
+    }
+    return 1.-cover*smoothstep(.055,.15,sunDirection.y);
+}
+#endif
+
 // A rough horizontal reflector sees an elongated lobe in the source direction.
 float streak(vec3 d,vec3 ray,float width,float spread) {
     float along=dot(d.xz,ray.xz);
@@ -190,8 +223,14 @@ vec3 litSurface(vec3 base,vec3 n,vec3 p,vec3 eye,float roughness,float wetRespon
     diffuse=mix(diffuse,linearRGB(vec3(.86,.89,.92)),snow*.88);
     float ns=max(dot(n,sunDirection),0.);
     vec3 incident=vec3(0);
-    if(ns>0.) incident=sunlight*mix(solarVisibility(p,n),1.,smoothstep(.62,1.,weather.x)*.74)
-                                *cloudAttenuation(weather.x);
+    if(ns>0.) {
+        float visibility=solarVisibility(p,n);
+#ifdef TRAM_RECEIVER
+        if(shadowsEnabled && sunDirection.y>.055)
+            visibility=min(visibility,tramVisibility(p));
+#endif
+        incident=sunlight*mix(visibility,1.,smoothstep(.62,1.,weather.x)*.74)*cloudAttenuation(weather.x);
+    }
     float sky=.64+.36*n.y;
     vec3 bounced=ambientLight*sky*(.91+.14*n.x-.08*n.z);
     bounced+=vec3(1.,.61,.34)*(1.-n.y)*(.046*sunlight.g+.006);

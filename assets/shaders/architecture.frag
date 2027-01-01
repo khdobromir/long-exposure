@@ -12,6 +12,7 @@ out vec4 finalColor;
 @FINISHES@
 @MASONRY@
 #define URBAN
+#define TRAM_RECEIVER
 @LIGHTING@
 vec3 air(vec3 color) { return atmospheric(color,position,eye,coastal); }
 

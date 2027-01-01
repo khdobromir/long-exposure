@@ -59,7 +59,7 @@ The same shared GLSL lighting/fog/exposure code is used as the static city.
 Near actors get a small alpha-faded local contact patch or launch foam. These
 remain soft approximations. Moving subjects receive static scene shadows
 and sample regional conditions at their world positions. They contribute
-no casters to the atlas. Turning shadows off retains local weather and sunlight.
+no casters to the atlas. Tram bodies and bogies cast approximate directional shadows on terrain and buildings through a separate receiver test. Turning shadows off retains local weather and sunlight.
 The actor material borrows the same textures as buildings for the duration of a
 draw. Broken actor shaders or meshes stop startup with a diagnostic. The renderer builds one set of GPU meshes once, releases
 them before window shutdown, culls distant/off-frame subjects and submits
