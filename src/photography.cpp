@@ -134,13 +134,14 @@ bool Camera::allocate() {
     release();
     width_ = width;
     height_ = height;
-    // Source is a float color+depth target; integration has no depth and uses
-    // one additive RGBA32F integral to avoid rounding drift and history copies.
+    // The integral borrows opaque depth for the moving lenses.
     scene_ = LoadRenderTextureEx(width_, height_, PIXELFORMAT_UNCOMPRESSED_R16G16B16A16);
     integral_ = color_buffer(width_, height_, PIXELFORMAT_UNCOMPRESSED_R32G32B32A32);
     final_ = color_buffer(width_, height_, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
     if (!IsRenderTextureValid(scene_) || !rlFramebufferComplete(scene_.id) || !integral_.id ||
         !final_.id) return false;
+    rlFramebufferAttach(integral_.id, scene_.depth.id, RL_ATTACHMENT_DEPTH, RL_ATTACHMENT_RENDERBUFFER, 0);
+    if (!scene_.depth.id || !rlFramebufferComplete(integral_.id)) return false;
 #ifdef LE_GL_MARKERS
     markers::texture(scene_.texture.id, "Photo scene");
     markers::texture(integral_.texture.id, "Light integral");
@@ -157,6 +158,9 @@ void Camera::release() {
         EndTextureMode();
         inside_scene_ = false;
     }
+    // rlUnloadFramebuffer deletes attached depth storage.
+    if (integral_.id)
+        rlFramebufferAttach(integral_.id, 0, RL_ATTACHMENT_DEPTH, RL_ATTACHMENT_RENDERBUFFER, 0);
     dispose(scene_);
     dispose(integral_);
     dispose(final_);
@@ -193,20 +197,23 @@ bool Camera::start(const View& view, std::uint32_t seed, const climate::Sample& 
     return true;
 }
 
-bool Camera::begin_scene() {
-    if (!capturing() || inside_scene_) return false;
+const ExposureFrame* Camera::begin_scene(float real_frame_seconds) {
+    if (!capturing() || inside_scene_) return nullptr;
+    const float step = std::isfinite(real_frame_seconds) ? std::clamp(real_frame_seconds, 0.f, .1f) : 0.f;
+    frame_ = {step, exposure_.sample(step),
+              shutter_seconds() > 1./60. ? integral_.id : 0};
     BeginTextureMode(scene_);
     inside_scene_ = true;
-    return true;
+    return &frame_;
 }
 
-void Camera::end_scene(float real_frame_seconds) {
+void Camera::end_scene() {
     LE_ZONE("Photo integration and preview");
     if (!inside_scene_) return;
     EndTextureMode();
     inside_scene_ = false;
     if (!capturing()) return;
-    const float weight = exposure_.sample(real_frame_seconds);
+    const float weight = frame_.weight;
     if (weight > 0.f) {
         LE_GPU_ZONE("Accumulate light");
         BeginTextureMode(integral_);

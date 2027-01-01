@@ -978,9 +978,12 @@ void TerrainScene::draw(const View& view, TerrainDisplay display, const Lighting
         maps.grid = material_.maps[MATERIAL_MAP_OCCLUSION].texture;
         maps.grain = material_.maps[MATERIAL_MAP_NORMAL].texture;
         if (display.life && display.life_renderer) {
-            for (const auto& actor : display.life->actors()) {
-                if (actor.kind != life::Kind::tram || !actor.visible) continue;
-                maps.trams[maps.tram_count++] = life::tram_lights(actor);
+            const auto actors = display.life->actors();
+            for (std::size_t i=0; i<actors.size(); ++i) {
+                if (actors[i].kind != life::Kind::tram || !actors[i].visible) continue;
+                const auto pose = lighting.photo ? display.life->sample_at(i, lighting.photo->time(display.life->seconds(), .5))
+                                                 : actors[i];
+                maps.trams[maps.tram_count++] = life::tram_lights(pose);
                 if (maps.tram_count == maps.trams.size()) break;
             }
         }
@@ -1017,7 +1020,7 @@ void TerrainScene::draw(const View& view, TerrainDisplay display, const Lighting
         EndShaderMode();
     } else {
         const auto color = [&](Vector3 p) {
-            if (visual.linear_output) p = {std::pow(p.x,2.2f),std::pow(p.y,2.2f),std::pow(p.z,2.2f)};
+            if (visual.photo) p = {std::pow(p.x,2.2f),std::pow(p.y,2.2f),std::pow(p.z,2.2f)};
             const auto channel = [](float x) { return static_cast<unsigned char>(std::clamp(x,0.f,1.f)*255.f); };
             return Color{channel(p.x),channel(p.y),channel(p.z),255};
         };
@@ -1100,10 +1103,6 @@ void TerrainScene::draw(const View& view, TerrainDisplay display, const Lighting
         SetShaderValue(sea_.shader, time_, &display.water_seconds, SHADER_UNIFORM_FLOAT);
         DrawMesh(water_.front().mesh, sea_, MatrixIdentity());
     }
-    if (photographic && field().architecture() && !preview() && display.life && display.life_renderer) {
-        LE_GPU_ZONE("Actors");
-        display.life_renderer->draw(*display.life, view, lighting, coast != 0, maps);
-    }
     if (planted) {
         LE_GPU_ZONE("Vegetation");
         SetShaderValue(foliage_.shader, foliage_eye_, &view.position, SHADER_UNIFORM_VEC3);
@@ -1114,6 +1113,10 @@ void TerrainScene::draw(const View& view, TerrainDisplay display, const Lighting
         if (coast)
             for (auto& part : woodland_) DrawMesh(part.mesh, foliage_, MatrixIdentity());
         rlEnableBackfaceCulling();
+    }
+    if (photographic && field().architecture() && !preview() && display.life && display.life_renderer) {
+        LE_GPU_ZONE("Actors");
+        display.life_renderer->draw(*display.life, view, lighting, coast != 0, maps);
     }
     // Coverage blends over the complete opaque scene, including the distant shore.
     if (field().architecture()) {

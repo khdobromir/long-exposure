@@ -168,8 +168,8 @@ bool run(const Case& preset, const fs::path& out, double shutter, int hz, Clock:
         BeginDrawing();
         if (taking_photo) {
             scene.prepare_photo(pose, light, &buildings, i == 0);
-            light.linear_output = true;
-            if (!camera.begin_scene()) {
+            light.photo = camera.begin_scene(dt);
+            if (!light.photo) {
                 if (timed) glEndQuery(GL_TIME_ELAPSED);
                 EndDrawing();
                 return false;
@@ -177,7 +177,7 @@ bool run(const Case& preset, const fs::path& out, double shutter, int hz, Clock:
         }
         scene.draw(pose, display, light);
         if (taking_photo) {
-            camera.end_scene(dt);
+            camera.end_scene();
             camera.draw_overlay();
         }
         // Include the final UI batch. Read queries only after the measured sequence.

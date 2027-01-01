@@ -345,54 +345,57 @@ void System::update(float seconds, bool focused) {
 }
 
 void System::sample() {
-    for (std::size_t i = 0; i < actors_.size(); ++i) {
-        auto& actor = actors_[i];
-        const auto& r = routes_[i]; const auto& trip = journeys_[i];
-        const double local = std::fmod(seconds_ + trip.offset, trip.period);
-        float d{}, speed{}, rotation{};
-        bool forward = true;
-        if (r.closed) {
-            d = static_cast<float>(local * trip.speed);
-            speed = trip.speed;
+    for (std::size_t i = 0; i < actors_.size(); ++i) actors_[i] = sample_at(i, seconds_);
+}
+
+Actor System::sample_at(std::size_t i, double seconds) const {
+    auto actor = actors_[i];
+    const auto& r = routes_[i]; const auto& trip = journeys_[i];
+    const double local = std::fmod(seconds + trip.offset, trip.period);
+    float d{}, speed{}, rotation{};
+    bool forward = true;
+    if (r.closed) {
+        d = static_cast<float>(local * trip.speed);
+        speed = trip.speed;
+    } else {
+        auto it = std::ranges::find_if(trip.legs, [&](const Leg& leg) { return local < leg.end; });
+        if (it == trip.legs.end()) it = std::prev(trip.legs.end());
+        const auto& leg = *it; const float t = static_cast<float>(local - leg.begin);
+        const float length = std::abs(leg.to - leg.from);
+        forward = leg.to > leg.from;
+        const float direction = forward ? 1.f : -1.f;
+        float travel = length;
+        if (t < leg.acceleration_time) {
+            speed = leg.acceleration * std::max(0.f, t);
+            travel = .5f * speed * std::max(0.f, t);
+        } else if (t < leg.acceleration_time + leg.cruise) {
+            speed = leg.peak;
+            travel = .5f * leg.peak * leg.acceleration_time + speed * (t - leg.acceleration_time);
+        } else if (static_cast<double>(t) < leg.moving) {
+            const float tail = static_cast<float>(leg.moving) - t;
+            speed = leg.acceleration * tail; travel = length - .5f * speed * tail;
         } else {
-            auto it = std::ranges::find_if(trip.legs, [&](const Leg& leg) { return local < leg.end; });
-            if (it == trip.legs.end()) it = std::prev(trip.legs.end());
-            const auto& leg = *it; const float t = static_cast<float>(local - leg.begin);
-            const float length = std::abs(leg.to - leg.from);
-            forward = leg.to > leg.from;
-            const float direction = forward ? 1.f : -1.f;
-            float travel = length;
-            if (t < leg.acceleration_time) {
-                speed = leg.acceleration * std::max(0.f, t);
-                travel = .5f * speed * std::max(0.f, t);
-            } else if (t < leg.acceleration_time + leg.cruise) {
-                speed = leg.peak;
-                travel = .5f * leg.peak * leg.acceleration_time + speed * (t - leg.acceleration_time);
-            } else if (static_cast<double>(t) < leg.moving) {
-                const float tail = static_cast<float>(leg.moving) - t;
-                speed = leg.acceleration * tail; travel = length - .5f * speed * tail;
-            } else {
-                // Pedestrians physically turn in place at their endpoints. A
-                // reversible tram never spins its car body on the tracks.
-                const bool end = leg.to <= .01f || leg.to >= r.length() - .01f;
-                if (end) {
-                    const float u = static_cast<float>(std::clamp((local - (leg.end - .9)) / .9, 0., 1.));
-                    rotation = pi * u * u * (3.f - 2.f * u);
-                    if (u > .5f && actor.kind == Kind::tram) forward = !forward;
-                }
+            // Pedestrians physically turn in place at their endpoints. A
+            // reversible tram never spins its car body on the tracks.
+            const bool end = leg.to <= .01f || leg.to >= r.length() - .01f;
+            if (end) {
+                const float u = static_cast<float>(std::clamp((local - (leg.end - .9)) / .9, 0., 1.));
+                rotation = pi * u * u * (3.f - 2.f * u);
+                if (u > .5f && actor.kind == Kind::tram) forward = !forward;
             }
-            d = leg.from + direction * travel;
-            speed *= direction;
         }
-        actor.position = sample_route(r, d);
-        const auto v = tangent(r, d);
-        actor.velocity = v * speed;
-        actor.forward = forward;
-        const float path_yaw = std::atan2(v.x, v.z);
-        actor.yaw = (actor.kind == Kind::tram ? path_yaw :
-                    path_yaw + (forward ? 0.f : pi) + rotation) * (180.f / pi);
-        actor.gait = std::fmod(d / .83f + static_cast<float>(i) * .23f, 1.f);
+        d = leg.from + direction * travel;
+        speed *= direction;
     }
+    actor.position = sample_route(r, d);
+    const auto v = tangent(r, d);
+    actor.velocity = v * speed;
+    actor.forward = forward;
+    const float path_yaw = std::atan2(v.x, v.z);
+    actor.yaw = (actor.kind == Kind::tram ? path_yaw :
+                path_yaw + (forward ? 0.f : pi) + rotation) * (180.f / pi);
+    actor.gait = std::fmod(d / .83f + static_cast<float>(i) * .23f, 1.f);
+    return actor;
 }
 
 namespace {
@@ -489,6 +492,12 @@ Color color(int r,int g,int b,int finish=255) {
 
 constexpr Vector3 lens{.63f,1.12f,5.345f};
 
+void lenses(MeshData& m,float end) {
+    for (float x : {-lens.x,lens.x})
+        m.tube({x,lens.y,end*5.31f},{x,lens.y,end*lens.z},.106f,.09f,
+               color(225,213,167,end > 0 ? 40 : 60),14);
+}
+
 Mesh wagon(bool forest) {
     MeshData m;
     const auto trim = forest ? color(43,104,75) : color(38,121,125);
@@ -518,11 +527,9 @@ Mesh wagon(bool forest) {
         for (int n = 0; n < 3; ++n)
             m.box({.035f + .11f*static_cast<float>(n),3.105f,end*5.27f},
                   {.065f,.082f,.035f},color(223,211,168,173));
-        for (float x : {-lens.x,lens.x}) {
+        for (float x : {-lens.x,lens.x})
             m.tube({x,lens.y,end*5.24f},{x,lens.y,end*5.31f},.155f,.148f,rubber,16);
-            m.tube({x,lens.y,end*5.31f},{x,lens.y,end*lens.z},.106f,.09f,
-                   color(225,213,167,end > 0 ? 40 : 60),14);
-        }
+        lenses(m,end);
         m.box({0,.61f,end*5.32f},{1.88f,.14f,.22f},steel);
         m.tube({0,.49f,end*5.28f},{0,.49f,end*5.48f},.105f,.089f,rubber,8);
     }
@@ -730,9 +737,9 @@ struct Renderer::State {
     Material material{};
     std::array<Mesh,2> trams{};
     std::array<std::array<Mesh,poses+1>,4> walkers{};
-    Mesh ferry{}, tram_shadow{}, walker_shadow{}, wake{};
+    Mesh lamps{}, ferry{}, tram_shadow{}, walker_shadow{}, wake{};
     Illumination illumination;
-    int eye{-1}, coast{-1}, active_end{-1}, overlay_mode{-1};
+    int eye{-1}, coast{-1}, active_end{-1}, overlay_mode{-1}, lens_weight{-1};
     bool good{};
     State() {
         const auto dir = std::filesystem::path(GetApplicationDirectory()) / "assets" / "shaders";
@@ -748,7 +755,8 @@ struct Renderer::State {
         shader.locs[SHADER_LOC_MAP_NORMAL] = GetShaderLocation(shader, "grainMap");
         active_end = GetShaderLocation(shader, "activeEnd");
         overlay_mode = GetShaderLocation(shader, "overlayMode");
-        if (eye < 0 || coast < 0 || active_end < 0 || overlay_mode < 0 ||
+        lens_weight = GetShaderLocation(shader,"lensWeight");
+        if (lens_weight < 0 || eye < 0 || coast < 0 || active_end < 0 || overlay_mode < 0 ||
             shader.locs[SHADER_LOC_MAP_ROUGHNESS] < 0 || shader.locs[SHADER_LOC_MAP_EMISSION] < 0 ||
             illumination.shadow_transform < 0) return;
         for (std::size_t i=0;i<trams.size();++i) trams[i]=wagon(i==0);
@@ -759,14 +767,17 @@ struct Renderer::State {
         }
         ferry=launch_mesh();
         tram_shadow=contact_patch(1.50f,5.75f,97);walker_shadow=contact_patch(.42f,.47f,105);wake=foam_trace();
-        good = ferry.vertexCount>0 && trams[0].vertexCount>0 && walkers[0][0].vertexCount>0;
+        MeshData pair;
+        lenses(pair,1.f);
+        lamps = pair.upload();
+        good = lamps.vertexCount>0 && ferry.vertexCount>0 && trams[0].vertexCount>0 && walkers[0][0].vertexCount>0;
     }
     ~State() {
         for (auto m:trams) if (m.vertexCount) UnloadMesh(m);
         for (const auto& group:walkers)
             for (auto m:group) if (m.vertexCount) UnloadMesh(m);
         if (ferry.vertexCount) UnloadMesh(ferry);
-        for (auto m:{tram_shadow,walker_shadow,wake}) if (m.vertexCount) UnloadMesh(m);
+        for (auto m:{lamps,tram_shadow,walker_shadow,wake}) if (m.vertexCount) UnloadMesh(m);
         if (material.maps) UnloadMaterial(material);
     }
 
@@ -782,6 +793,7 @@ bool Renderer::valid() const { return state_ && state_->good; }
 void Renderer::draw(const System& system,const View& view,const Lighting& l,bool coastal,
                     const LightingMaps& maps) const {
     if (!valid()) return;
+    rlDrawRenderBatchActive();
     const auto& s=*state_;
     const auto shader=s.material.shader;
     s.illumination.apply(l, maps);
@@ -795,16 +807,7 @@ void Renderer::draw(const System& system,const View& view,const Lighting& l,bool
     const float yaw=view.yaw*pi/180.f, pitch=view.pitch*pi/180.f;
     const Vector3 forward{std::sin(yaw)*std::cos(pitch),std::sin(pitch),
                           -std::cos(yaw)*std::cos(pitch)};
-    for (const auto actor : system.actors()) {
-        if (!actor.visible || (actor.kind==Kind::ferry && !coastal)) continue;
-        const auto delta=actor.position-view.position;
-        const float distance=Vector3Length(delta);
-        const float limit = actor.kind==Kind::walker ? 205.f : 680.f;
-        if (distance>limit) continue;
-        // A conservative cone includes a long car at the edge of frame.
-        const float radius=actor.kind==Kind::walker ? 1.65f : actor.kind==Kind::tram ? 7.f : 10.f;
-        if (distance>radius && Vector3DotProduct(Vector3Normalize(delta),forward) <
-            std::cos((std::min(151.f,view.fov*1.90f)*.5f)*pi/180.f) - radius/distance) continue;
+    const auto draw_actor = [&](const Actor& actor,float distance) {
         const auto& mesh=actor.kind==Kind::tram ? s.trams[actor.style%2] :
             actor.kind==Kind::ferry ? s.ferry :
                 s.walkers[actor.style%4][Vector3LengthSqr(actor.velocity)>.012f ?
@@ -826,6 +829,67 @@ void Renderer::draw(const System& system,const View& view,const Lighting& l,bool
         const auto pos=actor.position + Vector3{0,actor.kind==Kind::walker ? .022f : 0.f,0};
         DrawMesh(mesh,s.material,MatrixMultiply(MatrixRotateY(actor.yaw*pi/180.f),
                                               MatrixTranslate(pos.x,pos.y,pos.z)));
+    };
+    const auto actors=system.actors();
+    const auto* photo=l.photo;
+    std::array<std::size_t,2> moving{};
+    std::size_t count=0;
+    for (std::size_t i=0; i<actors.size(); ++i) {
+        const auto actor=photo ? system.sample_at(i,photo->time(system.seconds(),.5)) : actors[i];
+        if (!actor.visible || (actor.kind==Kind::ferry && !coastal)) continue;
+        const auto delta=actor.position-view.position;
+        const float distance=Vector3Length(delta);
+        const float limit = actor.kind==Kind::walker ? 205.f : 680.f;
+        if (distance>limit) continue;
+        // A conservative cone includes a long car at the edge of frame.
+        const float radius=actor.kind==Kind::walker ? 1.65f : actor.kind==Kind::tram ? 8.f : 10.f;
+        if (distance>radius && Vector3DotProduct(Vector3Normalize(delta),forward) <
+            std::cos((std::min(151.f,view.fov*1.90f)*.5f)*pi/180.f) - radius/distance) continue;
+        if (photo && photo->integral && photo->weight>0 && actor.kind==Kind::tram && count<moving.size()) {
+            const auto first=system.sample_at(i,photo->time(system.seconds(),0));
+            const auto last=system.sample_at(i,photo->time(system.seconds(),1));
+            if (first.position!=last.position || first.forward!=last.forward) {
+                moving[count++]=i;
+                continue;
+            }
+        }
+        draw_actor(actor,distance);
+    }
+
+    // Near-track bodies also screen the far lenses. Opaque world depth is shared.
+    if (count==2 && std::abs(actors[moving[1]].position.z-view.position.z) <
+                    std::abs(actors[moving[0]].position.z-view.position.z))
+        std::swap(moving[0],moving[1]);
+    for (std::size_t k=0; k<count; ++k) {
+        const auto i=moving[k];
+        const auto scene=rlGetActiveFramebuffer();
+        rlEnableFramebuffer(photo->integral);
+        rlDisableDepthMask();
+        BeginBlendMode(BLEND_ADDITIVE);
+        const int steps=std::max(1,static_cast<int>(std::ceil(photo->weight*960.f)));
+        const float weight=photo->weight/static_cast<float>(steps);
+        SetShaderValue(shader,s.lens_weight,&weight,SHADER_UNIFORM_FLOAT);
+        SetShaderValue(shader,s.overlay_mode,&off,SHADER_UNIFORM_INT);
+        for (int step=0; step<steps; ++step) {
+            const auto pose=system.sample_at(i,photo->time(system.seconds(),(step+.5)/steps));
+            const auto p=pose.position;
+            const auto axis=Vector3Transform({0,0,1},MatrixRotateY(pose.yaw*DEG2RAD));
+            const float along=Vector3DotProduct(view.position-p,axis);
+            if (std::abs(along)<5.31f) continue;
+            const int head=(along>0)==pose.forward ? 1 : -1;
+            SetShaderValue(shader,s.active_end,&head,SHADER_UNIFORM_INT);
+            const auto rotation=MatrixRotateY((pose.yaw+(along>0 ? 0.f : 180.f))*DEG2RAD);
+            DrawMesh(s.lamps,s.material,MatrixMultiply(rotation,MatrixTranslate(p.x,p.y,p.z)));
+        }
+        EndBlendMode();
+        rlEnableDepthMask();
+        rlEnableFramebuffer(scene);
+        // Keep opaque lens coverage without adding the sampled emission twice.
+        const float dark=-1.f, normal=0.f;
+        SetShaderValue(shader,s.lens_weight,&dark,SHADER_UNIFORM_FLOAT);
+        const auto pose=system.sample_at(i,photo->time(system.seconds(),.5));
+        draw_actor(pose,Vector3Distance(pose.position,view.position));
+        SetShaderValue(shader,s.lens_weight,&normal,SHADER_UNIFORM_FLOAT);
     }
     s.material.maps[MATERIAL_MAP_ROUGHNESS].texture = {};
     s.material.maps[MATERIAL_MAP_EMISSION].texture = {};

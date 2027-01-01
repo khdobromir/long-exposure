@@ -1,4 +1,7 @@
 #include "photography.hpp"
+#include "life.hpp"
+#include "road_surface.hpp"
+#include <raymath.h>
 
 #include <raylib.h>
 #include <external/glad.h>
@@ -30,6 +33,63 @@ Color read(Image im, int x, int y) { return GetImageColor(im, x, y); }
 
 namespace photography {
 struct CameraCheck {
+    static void tram(const std::filesystem::path& output) {
+        const auto terrain=terrain::generate(42);
+        const auto network=roads::generate(terrain);
+        const auto district=roads::integrate(terrain,network.graph,terrain::coast);
+        life::System city;
+        city.rebuild(district.field,network.graph,42);
+        life::Renderer renderer;
+        require(renderer.valid() && city.actors().size()>=2, "Tram test service");
+        const auto target=life::tram_lights(city.sample_at(1,.5)).left;
+        const View view{target+Vector3{6,0,6},-45,0,28};
+        Camera camera;
+        camera.enter();
+        camera.change_shutter(3); // one second
+        const auto shoot = [&](int hz, bool pole) {
+            camera.cancel();
+            require(camera.start(view,42,{},0), "Tram exposure");
+            auto service=city;
+            Lighting light;
+            light.sky_horizon={};
+            light.sunlight={};
+            const float dt=1.f/static_cast<float>(hz);
+            for (int i=0; i<hz; ++i) {
+                service.update(dt,true);
+                BeginDrawing();
+                light.photo=camera.begin_scene(dt);
+                require(light.photo, "Tram sample");
+                ClearBackground(BLACK);
+                BeginMode3D({view.position,target,{0,1,0},view.fov,CAMERA_PERSPECTIVE});
+                if (pole) DrawCube((target+view.position)*.5f,.12f,2,.12f,BLACK);
+                renderer.draw(service,view,light,true,{});
+                EndMode3D();
+                camera.end_scene();
+                EndDrawing();
+            }
+            require(camera.reviewing(), "Tram review");
+            if (hz==30) {
+                require(camera.save(output / (pole ? "pole" : "clear")) && camera.finish_save(true),
+                        "Tram test export");
+            }
+            std::array<float,360> row{};
+            glBindFramebuffer(GL_READ_FRAMEBUFFER,camera.integral_.id);
+            glReadPixels(0,120,360,1,GL_RED,GL_FLOAT,row.data());
+            glBindFramebuffer(GL_READ_FRAMEBUFFER,0);
+            return row;
+        };
+        const auto clear=shoot(30,false), slow=shoot(30,true), fast=shoot(60,true);
+        float energy=0, error=0, minimum=100, leak=0;
+        for (std::size_t x=126; x<232; ++x) {
+            minimum=std::min(minimum,clear[x]);
+            if (x>174 && x<186) leak=std::max({leak,slow[x],fast[x]});
+            energy+=fast[x];
+            error+=std::abs(slow[x]-fast[x]);
+        }
+        std::printf("Tram trail minimum %.4f, pole %.4f, relative row error %.5f\n",minimum,leak,error/energy);
+        require(minimum>.3f && leak<.001f && error<.03f*energy, "Continuous depth-tested tram exposure");
+    }
+
     static void hdr() {
         Camera camera;
         camera.enter();
@@ -40,10 +100,10 @@ struct CameraCheck {
         };
         const auto sample = [&](float light, float dt) {
             BeginDrawing();
-            require(camera.begin_scene(), "HDR scene");
+            require(camera.begin_scene(dt), "HDR scene");
             const float color[]{light,light,light,1};
             glClearBufferfv(GL_COLOR, 0, color);
-            camera.end_scene(dt);
+            camera.end_scene();
             EndDrawing();
         };
         const auto check = [&](double expected, unsigned count) {
@@ -60,6 +120,13 @@ struct CameraCheck {
             glGetIntegerv(GL_BLEND_DST_RGB, &dst);
             require(dst == GL_ONE_MINUS_SRC_ALPHA && glGetError() == GL_NO_ERROR, "Restored alpha blend");
         };
+        start(.001);
+        BeginDrawing();
+        const auto* frame=camera.begin_scene(.2f);
+        require(frame && std::abs(frame->time(2,.5)-1.9005)<1e-6 && frame->integral==0,
+                "Short shutter uses only the opening millisecond of a bounded frame");
+        camera.cancel();
+        EndDrawing();
         start(.1);
         sample(2,.025f);
         sample(8,.075f);
@@ -94,6 +161,7 @@ int main(int argc, char** argv) {
     const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
     const auto output = argc > 1 ? std::filesystem::path(argv[1]) :
         std::filesystem::current_path() / "validation" / "photography" / ("run-" + std::to_string(stamp));
+    CameraCheck::tram(output);
     {
         photography::Camera camera;
         camera.enter();
@@ -105,12 +173,12 @@ int main(int argc, char** argv) {
         unsigned tick = 0;
         while (camera.capturing() && tick < 17u) {
             BeginDrawing();
-            require(camera.begin_scene(), "Photo frame must have its own RT");
+            require(camera.begin_scene(1.f/60.f), "Photo frame must have its own RT");
             ClearBackground(BLACK);
             DrawRectangle(8, 8, 25, 30, GREEN);
             DrawRectangle(8, 180, 25, 26, BLUE);
             DrawRectangle(45+static_cast<int>(tick)*18, 110, 8, 8, RED);
-            camera.end_scene(1.f/60.f);
+            camera.end_scene();
             // Deliberate bright UI occluder. It must not be in exported PNG.
             DrawRectangle(125, 3, 80, 46, YELLOW);
             EndDrawing();
@@ -150,9 +218,9 @@ int main(int argc, char** argv) {
         const Color patch{128, 64, 32, 255};
         for (const auto& frame : std::array{std::pair{.10f, BLACK}, std::pair{.05f, patch}, std::pair{.10f, BLACK}}) {
             BeginDrawing();
-            require(camera.begin_scene(), "Repeat sample render target");
+            require(camera.begin_scene(frame.first), "Repeat sample render target");
             ClearBackground(frame.second);
-            camera.end_scene(frame.first);
+            camera.end_scene();
             EndDrawing();
         }
         require(camera.reviewing() && camera.samples() == 3u, "Irregular time-weighted exposure completed");
@@ -184,9 +252,9 @@ int main(int argc, char** argv) {
         require(camera.composing(), "Cancel an in-progress exposure safely");
         require(camera.start({{4,5,6}},305,at,12), "Last shot");
         BeginDrawing();
-        require(camera.begin_scene(), "Last scene");
+        require(camera.begin_scene(.1f), "Last scene");
         ClearBackground(RED);
-        camera.end_scene(.1f);
+        camera.end_scene();
         EndDrawing();
         require(camera.save(output / "shutdown"), "Save on shutdown");
         camera.leave();

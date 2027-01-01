@@ -45,7 +45,7 @@ void Illumination::apply(const Lighting& light, const LightingMaps& maps) const 
     set(tram_count, &count, SHADER_UNIFORM_INT);
     static_assert(sizeof(TramLights) == 9 * sizeof(float));
     if (count && trams >= 0) SetShaderValueV(shader, trams, maps.trams.data(), SHADER_UNIFORM_VEC3, 3*count);
-    const int linear = light.linear_output;
+    const int linear = light.photo != nullptr;
     set(linear_output, &linear, SHADER_UNIFORM_INT);
     set(region, &has_grid, SHADER_UNIFORM_INT);
     set(shadow_enabled, &cast, SHADER_UNIFORM_INT);

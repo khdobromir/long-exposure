@@ -2,6 +2,17 @@
 
 #include <raylib.h>
 #include <array>
+#include <algorithm>
+
+// The world advances first. Only the leading weight seconds belong to this exposure.
+struct ExposureFrame {
+    float step{}, weight{};
+    unsigned integral{};
+
+    [[nodiscard]] double time(double now, double fraction) const {
+        return std::max(0., now-step) + fraction*weight;
+    }
+};
 
 // All directions point from a surface towards its light source (Y up).
 // Sunlight/ambient are linear irradiance factors; sky and fog are display RGB
@@ -22,7 +33,7 @@ struct Lighting {
     float wetness{}; // 0 dry, 1 fully wet road and roof
     float wind{0.38f}; // normalised gust sea ripples / cloud motion
     float exposure{1.0f}; // positive scene-linear exposure multiplier on illuminated surfaces
-    bool linear_output{}; // photographic scene target, before the display curve
+    const ExposureFrame* photo{}; // photographic scene target, before the display curve
     bool cast_shadows{true}; // optional low-load mode; all materials/ambient/weather remain
 };
 

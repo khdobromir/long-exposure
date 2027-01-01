@@ -46,6 +46,7 @@ public:
     void update(float seconds, bool focused);
     [[nodiscard]] std::span<const Actor> actors() const { return actors_; }
     [[nodiscard]] std::span<const Route> routes() const { return routes_; }
+    [[nodiscard]] Actor sample_at(std::size_t index, double seconds) const;
     [[nodiscard]] double seconds() const { return seconds_; }
 
 private:

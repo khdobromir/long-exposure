@@ -51,8 +51,8 @@ public:
     // Called inside BeginDrawing/EndDrawing. Supply scene-linear RGB. No nested shadow rendering or
     // diagnostics/HUD inside the pair; lock the observer to pose() and keep
     // world clocks active while capturing. Calls outside exposing do nothing.
-    [[nodiscard]] bool begin_scene();
-    void end_scene(float real_frame_seconds);
+    [[nodiscard]] const ExposureFrame* begin_scene(float real_frame_seconds);
+    void end_scene();
     void draw_review() const;
     void draw_overlay() const;
     // One readback and worker per camera. Poll from the GL thread or wait at shutdown.
@@ -69,6 +69,7 @@ private:
     int width_{}, height_{};
     bool inside_scene_{}, saved_{}, dynamic_lighting_{true};
     Exposure exposure_{};
+    ExposureFrame frame_{};
     View pose_{};
     std::uint32_t seed_{};
     climate::Sample surroundings_{};
