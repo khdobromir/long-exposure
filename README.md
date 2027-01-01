@@ -1,7 +1,7 @@
 # Long Exposure
 
 > [!NOTE]
-> The first photographic district is playable: explore the hillside and waterfront, watch its weather and inhabitants, and record long exposures. The larger city, additional districts and production polish remain in development.
+> The first district is playable. Explore the hillside and waterfront, or wait by the wet tram tracks to photograph headlight trails. The larger city, additional districts and production polish remain in development.
 
 Long Exposure is a first-person photography game set in a fictional contemporary Japanese coastal city. Narrow lanes wind up from a busy commercial waterfront into quiet hillside neighborhoods. A familiar street may look a little different when you return.
 
@@ -26,7 +26,8 @@ The prototype uses C++26, raylib, OpenGL 3.3 and GLSL 330. The target is 60 FPS 
 Press F to enter the viewfinder. Compose with the same precise movement and zoom as exploration.
 The arrow keys select shutter duration (1/1000 s to 8 s) and ISO (50 to 800). Space opens the
 shutter and holds the camera exactly still while the living scene continues. The exposure is
-a time-weighted accumulation of rendered light, not a filter applied to a single screenshot.
+a time-weighted accumulation of scene-linear light. Try 1/60 s for a sharp tram and 2 s
+for light trails. ISO 200 gives unity gain.
 Review the result, press Enter to save a PNG and JSON sidecar, or Space to compose again.
 One save can run in the background. You can leave the camera, open the gallery or switch
 districts while it finishes. Wait for confirmation before saving another shot.

@@ -32,9 +32,25 @@ Press **Z** or start with `--no-shadows` to disable rendering/update of the dire
 
 The district indexes real shop, sign and lamp faces in four-metre cells. Each cell retains up to four sources ranked by strength, facing and distance to its centre. Shading limits facade spill by orientation and tapers source contributions with distance. The selections stay fixed in world space and cross-fade within half a metre of cell boundaries. Crowded cells can omit weaker sources. Local lights have no city-wide visibility map and may spill past thin obstacles. Nearby horizontal wet surfaces reflect an elongated approximation to each source, driven by regional wetness.
 
-Each tram supplies two world-space lenses from its mesh dimensions, yaw, rail height and active end. Each casts a downward cone with softened inverse-square falloff and an 18 m range. Travel direction selects the lit end even when the car stops without turning. Buildings, pavement and moving actors receive local light. On wet upward-facing surfaces each lens also contributes a GGX highlight with Fresnel, masking and a finite source width. A finer filtered grain perturbs the film. Highlights can merge or disappear as the view, surface slope or regional wetness changes. This direct response omits indirect reflections and local shadow maps.
+Each tram supplies two world-space lenses from its mesh dimensions, yaw, rail height and active end. Each casts a downward cone with softened inverse-square falloff and an 18 m range. Travel direction selects the lit end even when the car stops without turning. The current tracks are level and route construction rejects unsupported grades. Buildings, pavement and moving actors receive local light. On wet upward-facing surfaces each lens also contributes a [GGX highlight](https://www.pbr-book.org/4ed/Reflection_Models/Roughness_Using_Microfacet_Theory) with Fresnel, masking and a finite source width. A finer filtered grain perturbs the film. Highlights can merge or disappear as the view, surface slope or regional wetness changes. This direct response omits indirect reflections and local shadow maps.
 
 ## Validation and cost
+
+The [graphics fixture](GRAPHICS_DIAGNOSTICS.md) measures the tram approach in daylight and the tram viewpoint after dark. These Release results use seed 42, a 1920×1080 drawable, Ryzen 5 7430U and Radeon Vega 7 on AC power with the CPU energy preference set to `power`, Mesa 26.3.3, Sway and XWayland. Values are milliseconds. CPU submission is wall time up to presentation. GPU times come from delayed queries. Photography excludes the first and closing frames.
+
+| Case | Simulation Hz | Submission P50 | GPU P50 | GPU P95 |
+| --- | ---: | ---: | ---: | ---: |
+| Day | 60 | 0.32 | 8.36 | 9.05 |
+| Wet | 60 | 0.33 | 15.39 | 15.74 |
+| Rain | 60 | 1.27 | 15.42 | 15.76 |
+| Wet 2 s | 60 | 0.46 | 18.95 | 20.33 |
+| Wet 2 s | 30 | 0.78 | 20.72 | 24.00 |
+| Wet 8 s | 60 | 0.46 | 17.26 | 20.22 |
+| Wet 8 s | 30 | 0.54 | 17.90 | 23.38 |
+
+Removing just the tram shadow receiver in a matched daylight control measured 8.31 ms GPU P95. The difference of about 0.73 ms includes run-to-run variation. Long exposures with visible moving cars exceed the 16.67 ms target. The lower simulation rate fits more vehicle poses into each frame. In play the camera uses the actual bounded step.
+
+### Earlier shadow measurements
 
 A Release run on Ryzen 5 7430U with integrated Radeon Vega 7 used 1920×1080 at 60 Hz on Linux (Mesa radeonsi, Sway and XWayland). Delayed OpenGL timer queries measured the draw work separately from the limiter and presentation. On the western stairs (seed 42, day 104, 16:00, day rate 0, weather starting at 3320 s), the two-second and eight-second exposures each had a median frame interval of 16.73 ms. GPU P95 was 14.37 ms and 14.35 ms respectively. The atlas refreshed once in 119 frames and seven times in 478 frames. The opening sample is counted separately and cost 17.03 ms and 16.82 ms of GPU time, including a refresh in each case. With moving sunlight the eight-second GPU P95 was 14.39 ms, with 14 refreshes after opening. The same fixed-hour shot with shadows disabled measured 13.46 ms GPU P95. Individual openings and refreshes can exceed the 16.67 ms budget.
 
