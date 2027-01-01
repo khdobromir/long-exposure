@@ -105,8 +105,15 @@ vec3 streetLight(vec3 p,vec3 n,vec3 diffuse,vec3 eye,float wet,float rough) {
         film*=smoothstep(.07,.82,pools+1.12*ripples)*(.38+1.22/(1.+ray.y*ray.y*6.));
         ray.y+=.14*ripples;
     }
-    ivec2 cell=ivec2(floor(p.xz*.25))+textureSize(lightGrid,0).y/2;
-    if(shopfronts && min(cell.x,cell.y)>=0 && max(cell.x,cell.y)<textureSize(lightGrid,0).y) {
+    // Cross-fade neighbouring selections only within half a metre of a cell edge.
+    int side=textureSize(lightGrid,0).y;
+    vec2 grid=p.xz*.25+float(side/2);
+    ivec2 first=ivec2(floor(grid-.125)),last=ivec2(floor(grid+.125));
+    if(shopfronts) for(int z=first.y;z<=last.y;z++) for(int x=first.x;x<=last.x;x++) {
+        ivec2 cell=ivec2(x,z);
+        if(min(x,z)<0 || max(x,z)>=side) continue;
+        vec2 fade=1.-smoothstep(.375,.625,abs(grid-vec2(cell)-.5));
+        float weight=fade.x*fade.y;
         for(int i=0;i<4;i++) {
             ivec2 uv=ivec2(cell.x*8+2*i,cell.y);
             vec4 source=texelFetch(lightGrid,uv,0);
@@ -118,7 +125,7 @@ vec3 streetLight(vec3 p,vec3 n,vec3 diffuse,vec3 eye,float wet,float rough) {
             float front=-dot(d.xz,shape.xy);
             float facing=pole ? smoothstep(.5,3.,d.y) : smoothstep(-.16,.22,front);
             if(!pole) facing*=1.-smoothstep(shape.z+1.,shape.z+3.6,max(0.,length(d.xz)-.87*front));
-            vec3 lamp=mix(vec3(1.,.405,.103),vec3(.76,.81,1.),shape.w);
+            vec3 lamp=weight*mix(vec3(1.,.405,.103),vec3(.76,.81,1.),shape.w);
             if(film>0.) {
                 float extent=shape.z*abs(dot(ray.xz,shape.xy));
                 float reach=1.-smoothstep(26.,121.,r2);
