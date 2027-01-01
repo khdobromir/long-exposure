@@ -1,0 +1,217 @@
+{
+  "name": "Graph",
+  "type": "graph",
+  "label": "paint",
+  "node_position": {
+    "x": 0,
+    "y": 0
+  },
+  "parameters": {},
+  "nodes": [
+    {
+      "name": "Enamel",
+      "type": "fbm4",
+      "node_position": {
+        "x": 0,
+        "y": 0
+      },
+      "parameters": {
+        "noise": 1,
+        "scale_x": 17,
+        "scale_y": 7,
+        "iterations": 4,
+        "persistence": 0.55,
+        "lacunarity": 2,
+        "folds": 0,
+        "offset": 0
+      },
+      "seed_int": 3325194095,
+      "seed_locked": true
+    },
+    {
+      "name": "Oxidation",
+      "type": "fbm4",
+      "node_position": {
+        "x": 0,
+        "y": 375
+      },
+      "parameters": {
+        "noise": 1,
+        "scale_x": 65,
+        "scale_y": 6,
+        "iterations": 4,
+        "persistence": 0.56,
+        "lacunarity": 2,
+        "folds": 0,
+        "offset": 0
+      },
+      "seed_int": 1223427392,
+      "seed_locked": true
+    },
+    {
+      "name": "Orange peel",
+      "type": "fbm4",
+      "node_position": {
+        "x": 0,
+        "y": 750
+      },
+      "parameters": {
+        "noise": 0,
+        "scale_x": 154,
+        "scale_y": 144,
+        "iterations": 3,
+        "persistence": 0.52,
+        "lacunarity": 2,
+        "folds": 0,
+        "offset": 0
+      },
+      "seed_int": 954913605,
+      "seed_locked": true
+    },
+    {
+      "name": "Chalk",
+      "type": "brightness_contrast",
+      "node_position": {
+        "x": 320,
+        "y": 375
+      },
+      "parameters": {
+        "contrast": 1.96,
+        "brightness": 0
+      }
+    },
+    {
+      "name": "Bleaching",
+      "type": "blend",
+      "node_position": {
+        "x": 640,
+        "y": 0
+      },
+      "parameters": {
+        "amount": 0.42,
+        "blend_type": 0
+      }
+    },
+    {
+      "name": "Coating",
+      "type": "blend",
+      "node_position": {
+        "x": 640,
+        "y": 750
+      },
+      "parameters": {
+        "amount": 0.7,
+        "blend_type": 0
+      }
+    },
+    {
+      "name": "Scuffing",
+      "type": "blend",
+      "node_position": {
+        "x": 640,
+        "y": 375
+      },
+      "parameters": {
+        "amount": 0.26,
+        "blend_type": 0
+      }
+    },
+    {
+      "name": "Relief",
+      "type": "normal_map2",
+      "node_position": {
+        "x": 960,
+        "y": 750
+      },
+      "parameters": {
+        "size": 9,
+        "buffer": 1,
+        "strength": 0.084,
+        "param2": 0
+      }
+    },
+    {
+      "name": "Material",
+      "type": "material",
+      "node_position": {
+        "x": 1280,
+        "y": 375
+      },
+      "parameters": {
+        "size": 9,
+        "roughness": 1,
+        "normal": 1,
+        "metallic": 0,
+        "flags_transparent": false
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": "Oxidation",
+      "from_port": 0,
+      "to": "Chalk",
+      "to_port": 0
+    },
+    {
+      "from": "Chalk",
+      "from_port": 0,
+      "to": "Bleaching",
+      "to_port": 0
+    },
+    {
+      "from": "Enamel",
+      "from_port": 0,
+      "to": "Bleaching",
+      "to_port": 1
+    },
+    {
+      "from": "Orange peel",
+      "from_port": 0,
+      "to": "Coating",
+      "to_port": 0
+    },
+    {
+      "from": "Oxidation",
+      "from_port": 0,
+      "to": "Coating",
+      "to_port": 1
+    },
+    {
+      "from": "Orange peel",
+      "from_port": 0,
+      "to": "Scuffing",
+      "to_port": 0
+    },
+    {
+      "from": "Chalk",
+      "from_port": 0,
+      "to": "Scuffing",
+      "to_port": 1
+    },
+    {
+      "from": "Coating",
+      "from_port": 0,
+      "to": "Relief",
+      "to_port": 0
+    },
+    {
+      "from": "Bleaching",
+      "from_port": 0,
+      "to": "Material",
+      "to_port": 0
+    },
+    {
+      "from": "Scuffing",
+      "from_port": 0,
+      "to": "Material",
+      "to_port": 2
+    },
+    {
+      "from": "Relief",
+      "from_port": 0,
+      "to": "Material",
+      "to_port": 4
+    }
+  ]
+}

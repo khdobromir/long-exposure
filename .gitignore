@@ -15,3 +15,6 @@ freehand-*.json
 freehand-*.jsonl
 
 /tools/audio/__pycache__/
+
+/assets/materials/tmp*/
+/art/materials/*.ptex~

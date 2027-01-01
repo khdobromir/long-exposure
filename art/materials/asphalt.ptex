@@ -1,0 +1,235 @@
+{
+  "name": "Graph",
+  "type": "graph",
+  "label": "asphalt",
+  "node_position": {
+    "x": 0,
+    "y": 0
+  },
+  "parameters": {},
+  "nodes": [
+    {
+      "name": "Stone",
+      "type": "fbm4",
+      "node_position": {
+        "x": 0,
+        "y": 0
+      },
+      "parameters": {
+        "noise": 3,
+        "scale_x": 155,
+        "scale_y": 155,
+        "iterations": 2,
+        "persistence": 0.34,
+        "lacunarity": 2,
+        "folds": 0,
+        "offset": 0
+      },
+      "seed_int": 1263751945,
+      "seed_locked": true
+    },
+    {
+      "name": "Chippings",
+      "type": "fbm4",
+      "node_position": {
+        "x": 0,
+        "y": 375
+      },
+      "parameters": {
+        "noise": 0,
+        "scale_x": 227,
+        "scale_y": 227,
+        "iterations": 2,
+        "persistence": 0.64,
+        "lacunarity": 2,
+        "folds": 0,
+        "offset": 0
+      },
+      "seed_int": 3054056189,
+      "seed_locked": true
+    },
+    {
+      "name": "Binder",
+      "type": "fbm4",
+      "node_position": {
+        "x": 0,
+        "y": 750
+      },
+      "parameters": {
+        "noise": 1,
+        "scale_x": 12,
+        "scale_y": 17,
+        "iterations": 5,
+        "persistence": 0.65,
+        "lacunarity": 2,
+        "folds": 0,
+        "offset": 0
+      },
+      "seed_int": 1899264938,
+      "seed_locked": true
+    },
+    {
+      "name": "Aggregate",
+      "type": "blend",
+      "node_position": {
+        "x": 320,
+        "y": 0
+      },
+      "parameters": {
+        "amount": 0.56,
+        "blend_type": 0
+      }
+    },
+    {
+      "name": "Exposed",
+      "type": "brightness_contrast",
+      "node_position": {
+        "x": 640,
+        "y": 0
+      },
+      "parameters": {
+        "contrast": 1.65,
+        "brightness": 0
+      }
+    },
+    {
+      "name": "Tar",
+      "type": "blend",
+      "node_position": {
+        "x": 960,
+        "y": 0
+      },
+      "parameters": {
+        "amount": 0.32,
+        "blend_type": 0
+      }
+    },
+    {
+      "name": "Pores",
+      "type": "brightness_contrast",
+      "node_position": {
+        "x": 640,
+        "y": 750
+      },
+      "parameters": {
+        "contrast": 1.92,
+        "brightness": 0
+      }
+    },
+    {
+      "name": "Retention",
+      "type": "blend",
+      "node_position": {
+        "x": 960,
+        "y": 375
+      },
+      "parameters": {
+        "amount": 0.72,
+        "blend_type": 0
+      }
+    },
+    {
+      "name": "Relief",
+      "type": "normal_map2",
+      "node_position": {
+        "x": 1280,
+        "y": 750
+      },
+      "parameters": {
+        "size": 10,
+        "buffer": 1,
+        "strength": 0.14,
+        "param2": 0
+      }
+    },
+    {
+      "name": "Material",
+      "type": "material",
+      "node_position": {
+        "x": 1600,
+        "y": 375
+      },
+      "parameters": {
+        "size": 10,
+        "roughness": 1,
+        "normal": 1,
+        "metallic": 0,
+        "flags_transparent": false
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": "Stone",
+      "from_port": 0,
+      "to": "Aggregate",
+      "to_port": 0
+    },
+    {
+      "from": "Chippings",
+      "from_port": 0,
+      "to": "Aggregate",
+      "to_port": 1
+    },
+    {
+      "from": "Aggregate",
+      "from_port": 0,
+      "to": "Exposed",
+      "to_port": 0
+    },
+    {
+      "from": "Binder",
+      "from_port": 0,
+      "to": "Tar",
+      "to_port": 0
+    },
+    {
+      "from": "Exposed",
+      "from_port": 0,
+      "to": "Tar",
+      "to_port": 1
+    },
+    {
+      "from": "Binder",
+      "from_port": 0,
+      "to": "Pores",
+      "to_port": 0
+    },
+    {
+      "from": "Pores",
+      "from_port": 0,
+      "to": "Retention",
+      "to_port": 0
+    },
+    {
+      "from": "Aggregate",
+      "from_port": 0,
+      "to": "Retention",
+      "to_port": 1
+    },
+    {
+      "from": "Aggregate",
+      "from_port": 0,
+      "to": "Relief",
+      "to_port": 0
+    },
+    {
+      "from": "Tar",
+      "from_port": 0,
+      "to": "Material",
+      "to_port": 0
+    },
+    {
+      "from": "Retention",
+      "from_port": 0,
+      "to": "Material",
+      "to_port": 2
+    },
+    {
+      "from": "Relief",
+      "from_port": 0,
+      "to": "Material",
+      "to_port": 4
+    }
+  ]
+}

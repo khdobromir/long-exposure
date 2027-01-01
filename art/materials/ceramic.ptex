@@ -1,0 +1,211 @@
+{
+  "name": "Graph",
+  "type": "graph",
+  "label": "ceramic",
+  "node_position": {
+    "x": 0,
+    "y": 0
+  },
+  "parameters": {},
+  "nodes": [
+    {
+      "name": "Clay",
+      "type": "fbm4",
+      "node_position": {
+        "x": 0,
+        "y": 0
+      },
+      "parameters": {
+        "noise": 1,
+        "scale_x": 48,
+        "scale_y": 31,
+        "iterations": 3,
+        "persistence": 0.6,
+        "lacunarity": 2,
+        "folds": 0,
+        "offset": 0
+      },
+      "seed_int": 2416561331,
+      "seed_locked": true
+    },
+    {
+      "name": "Kiln",
+      "type": "fbm4",
+      "node_position": {
+        "x": 0,
+        "y": 375
+      },
+      "parameters": {
+        "noise": 1,
+        "scale_x": 8,
+        "scale_y": 4,
+        "iterations": 4,
+        "persistence": 0.55,
+        "lacunarity": 2,
+        "folds": 0,
+        "offset": 0
+      },
+      "seed_int": 2963703181,
+      "seed_locked": true
+    },
+    {
+      "name": "Speckle",
+      "type": "fbm4",
+      "node_position": {
+        "x": 0,
+        "y": 750
+      },
+      "parameters": {
+        "noise": 0,
+        "scale_x": 201,
+        "scale_y": 192,
+        "iterations": 2,
+        "persistence": 0.53,
+        "lacunarity": 2,
+        "folds": 0,
+        "offset": 0
+      },
+      "seed_int": 615903781,
+      "seed_locked": true
+    },
+    {
+      "name": "Firing",
+      "type": "blend",
+      "node_position": {
+        "x": 320,
+        "y": 0
+      },
+      "parameters": {
+        "amount": 0.42,
+        "blend_type": 0
+      }
+    },
+    {
+      "name": "Slip",
+      "type": "blend",
+      "node_position": {
+        "x": 320,
+        "y": 750
+      },
+      "parameters": {
+        "amount": 0.36,
+        "blend_type": 0
+      }
+    },
+    {
+      "name": "Enamel",
+      "type": "brightness_contrast",
+      "node_position": {
+        "x": 640,
+        "y": 0
+      },
+      "parameters": {
+        "contrast": 1.74,
+        "brightness": 0
+      }
+    },
+    {
+      "name": "Glaze",
+      "type": "brightness_contrast",
+      "node_position": {
+        "x": 640,
+        "y": 375
+      },
+      "parameters": {
+        "contrast": 1.88,
+        "brightness": 0
+      }
+    },
+    {
+      "name": "Relief",
+      "type": "normal_map2",
+      "node_position": {
+        "x": 960,
+        "y": 750
+      },
+      "parameters": {
+        "size": 9,
+        "buffer": 1,
+        "strength": 0.12,
+        "param2": 0
+      }
+    },
+    {
+      "name": "Material",
+      "type": "material",
+      "node_position": {
+        "x": 1280,
+        "y": 375
+      },
+      "parameters": {
+        "size": 9,
+        "roughness": 1,
+        "normal": 1,
+        "metallic": 0,
+        "flags_transparent": false
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": "Clay",
+      "from_port": 0,
+      "to": "Firing",
+      "to_port": 0
+    },
+    {
+      "from": "Kiln",
+      "from_port": 0,
+      "to": "Firing",
+      "to_port": 1
+    },
+    {
+      "from": "Speckle",
+      "from_port": 0,
+      "to": "Slip",
+      "to_port": 0
+    },
+    {
+      "from": "Clay",
+      "from_port": 0,
+      "to": "Slip",
+      "to_port": 1
+    },
+    {
+      "from": "Firing",
+      "from_port": 0,
+      "to": "Enamel",
+      "to_port": 0
+    },
+    {
+      "from": "Kiln",
+      "from_port": 0,
+      "to": "Glaze",
+      "to_port": 0
+    },
+    {
+      "from": "Slip",
+      "from_port": 0,
+      "to": "Relief",
+      "to_port": 0
+    },
+    {
+      "from": "Enamel",
+      "from_port": 0,
+      "to": "Material",
+      "to_port": 0
+    },
+    {
+      "from": "Glaze",
+      "from_port": 0,
+      "to": "Material",
+      "to_port": 2
+    },
+    {
+      "from": "Relief",
+      "from_port": 0,
+      "to": "Material",
+      "to_port": 4
+    }
+  ]
+}

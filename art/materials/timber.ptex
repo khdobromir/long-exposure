@@ -1,0 +1,219 @@
+{
+  "name": "Graph",
+  "type": "graph",
+  "label": "timber",
+  "node_position": {
+    "x": 0,
+    "y": 0
+  },
+  "parameters": {},
+  "nodes": [
+    {
+      "name": "Annual rings",
+      "type": "fbm4",
+      "node_position": {
+        "x": 0,
+        "y": 0
+      },
+      "parameters": {
+        "noise": 1,
+        "scale_x": 4,
+        "scale_y": 34,
+        "iterations": 3,
+        "persistence": 0.46,
+        "lacunarity": 2,
+        "folds": 2,
+        "offset": 0
+      },
+      "seed_int": 3025712502,
+      "seed_locked": true
+    },
+    {
+      "name": "Growth",
+      "type": "fbm4",
+      "node_position": {
+        "x": 0,
+        "y": 375
+      },
+      "parameters": {
+        "noise": 1,
+        "scale_x": 3,
+        "scale_y": 6,
+        "iterations": 4,
+        "persistence": 0.47,
+        "lacunarity": 2,
+        "folds": 0,
+        "offset": 0
+      },
+      "seed_int": 1656239846,
+      "seed_locked": true
+    },
+    {
+      "name": "Fibre",
+      "type": "noise_anisotropic",
+      "node_position": {
+        "x": 0,
+        "y": 750
+      },
+      "parameters": {
+        "scale_x": 8,
+        "scale_y": 323,
+        "smoothness": 1,
+        "interpolation": 1
+      },
+      "seed_int": 3987272543,
+      "seed_locked": true
+    },
+    {
+      "name": "Bend",
+      "type": "directional_warp",
+      "node_position": {
+        "x": 320,
+        "y": 0
+      },
+      "parameters": {
+        "angle": 90,
+        "strength": 0.108
+      }
+    },
+    {
+      "name": "Heartwood",
+      "type": "blend",
+      "node_position": {
+        "x": 640,
+        "y": 0
+      },
+      "parameters": {
+        "amount": 0.42,
+        "blend_type": 0
+      }
+    },
+    {
+      "name": "Sun fade",
+      "type": "blend",
+      "node_position": {
+        "x": 960,
+        "y": 0
+      },
+      "parameters": {
+        "amount": 0.24,
+        "blend_type": 0
+      }
+    },
+    {
+      "name": "Open grain",
+      "type": "blend",
+      "node_position": {
+        "x": 960,
+        "y": 375
+      },
+      "parameters": {
+        "amount": 0.61,
+        "blend_type": 0
+      }
+    },
+    {
+      "name": "Relief",
+      "type": "normal_map2",
+      "node_position": {
+        "x": 1280,
+        "y": 750
+      },
+      "parameters": {
+        "size": 9,
+        "buffer": 1,
+        "strength": 0.085,
+        "param2": 0
+      }
+    },
+    {
+      "name": "Material",
+      "type": "material",
+      "node_position": {
+        "x": 1600,
+        "y": 375
+      },
+      "parameters": {
+        "size": 9,
+        "roughness": 1,
+        "normal": 1,
+        "metallic": 0,
+        "flags_transparent": false
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": "Annual rings",
+      "from_port": 0,
+      "to": "Bend",
+      "to_port": 0
+    },
+    {
+      "from": "Growth",
+      "from_port": 0,
+      "to": "Bend",
+      "to_port": 2
+    },
+    {
+      "from": "Fibre",
+      "from_port": 0,
+      "to": "Heartwood",
+      "to_port": 0
+    },
+    {
+      "from": "Bend",
+      "from_port": 0,
+      "to": "Heartwood",
+      "to_port": 1
+    },
+    {
+      "from": "Growth",
+      "from_port": 0,
+      "to": "Sun fade",
+      "to_port": 0
+    },
+    {
+      "from": "Heartwood",
+      "from_port": 0,
+      "to": "Sun fade",
+      "to_port": 1
+    },
+    {
+      "from": "Growth",
+      "from_port": 0,
+      "to": "Open grain",
+      "to_port": 0
+    },
+    {
+      "from": "Fibre",
+      "from_port": 0,
+      "to": "Open grain",
+      "to_port": 1
+    },
+    {
+      "from": "Heartwood",
+      "from_port": 0,
+      "to": "Relief",
+      "to_port": 0
+    },
+    {
+      "from": "Sun fade",
+      "from_port": 0,
+      "to": "Material",
+      "to_port": 0
+    },
+    {
+      "from": "Open grain",
+      "from_port": 0,
+      "to": "Material",
+      "to_port": 2
+    },
+    {
+      "from": "Relief",
+      "from_port": 0,
+      "to": "Material",
+      "to_port": 4
+    }
+  ]
+}
