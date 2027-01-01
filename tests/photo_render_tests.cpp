@@ -1,6 +1,7 @@
 #include "photography.hpp"
 
 #include <raylib.h>
+#include <external/glad.h>
 #include <array>
 #include <cmath>
 #include <cstdio>
@@ -27,11 +28,67 @@ float display(unsigned char channel, float weight = 1.f) {
 Color read(Image im, int x, int y) { return GetImageColor(im, x, y); }
 }
 
+namespace photography {
+struct CameraCheck {
+    static void hdr() {
+        Camera camera;
+        camera.enter();
+        const auto start = [&](double duration) {
+            camera.cancel();
+            require(camera.start({},42,{},0), "HDR targets");
+            camera.exposure_.reset(duration);
+        };
+        const auto sample = [&](float light, float dt) {
+            BeginDrawing();
+            require(camera.begin_scene(), "HDR scene");
+            const float color[]{light,light,light,1};
+            glClearBufferfv(GL_COLOR, 0, color);
+            camera.end_scene(dt);
+            EndDrawing();
+        };
+        const auto check = [&](double expected, unsigned count) {
+            float pixel[4]{};
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, camera.integral_.id);
+            glReadPixels(32,32,1,1,GL_RGBA,GL_FLOAT,pixel);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+            std::printf("%u samples, integral %.9g, mean %.9g, expected integral %.9g\n",
+                        camera.samples(), pixel[0], pixel[0]/camera.exposure_.elapsed, expected);
+            // Inputs are exact in half precision. Allow rounding in 480 FP32 additions.
+            require(camera.reviewing() && camera.samples() == count &&
+                    std::abs(pixel[0]-expected) <= .00004*expected, "Scene-linear light integral");
+            GLint dst{};
+            glGetIntegerv(GL_BLEND_DST_RGB, &dst);
+            require(dst == GL_ONE_MINUS_SRC_ALPHA && glGetError() == GL_NO_ERROR, "Restored alpha blend");
+        };
+        start(.1);
+        sample(2,.025f);
+        sample(8,.075f);
+        check(.65,2);
+        start(.1);
+        sample(2,.05f);
+        sample(8,.08f);
+        check(.5,2);
+        start(1);
+        sample(8,1);
+        require(camera.exposure_.elapsed == .1, "Bounded stalled frame");
+        const auto id = camera.integral_.id;
+        start(8);
+        require(camera.integral_.id == id, "Compatible targets reused after cancellation");
+        for (int i = 0; i < 480; ++i) sample(.125f,1.f/60);
+        check(1,480);
+        start(8);
+        for (int i = 0; i < 480; ++i) sample(i == 1 ? 32.f : 1.f/4096,1.f/60);
+        check((32. + 479./4096)/60,480);
+    }
+};
+}
+
 int main(int argc, char** argv) {
     using namespace photography;
     SetConfigFlags(FLAG_WINDOW_HIDDEN);
     InitWindow(360, 240, "Actual GPU photograph validation");
     require(IsWindowReady(), "Window/context unavailable");
+    CameraCheck::hdr();
     // Art test uses a strict 15-frame light path and an asymmetric static
     // marker. It's an isolated GPU fixture, not a city screenshot.
     const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();

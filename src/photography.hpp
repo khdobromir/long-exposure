@@ -62,6 +62,7 @@ public:
     [[nodiscard]] bool save(const std::filesystem::path& data_directory);
 
 private:
+    friend struct CameraCheck;
     enum class State { inactive, composing, exposing, review };
     State state_{State::inactive};
     int shutter_{default_shutter}, iso_{default_iso};
