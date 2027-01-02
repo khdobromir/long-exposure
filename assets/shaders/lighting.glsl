@@ -218,7 +218,7 @@ vec3 litSurface(vec3 base,vec3 normal,vec3 p,vec3 eye,float roughness,float wetR
 #endif
     float snow=weather.w*snowResponse*smoothstep(.48,.92,normal.y);
     // Keep fine aggregate in the diffuse light, but let the film bridge the pores.
-    float film=smoothstep(.02,.56,wet)*smoothstep(.65,.97,normal.y);
+    float film=smoothstep(.02,.56,wet)*smoothstep(.97,.998,normal.y);
     vec3 n=normalize(normal+bump*(1.-.94*film)*(1.-snow));
     // Wet surfaces darken and gain selective, glossy reflections rather than
     // reflecting the entire world as mirrored objects.

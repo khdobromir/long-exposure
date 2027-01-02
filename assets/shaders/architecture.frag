@@ -6,6 +6,9 @@ in vec2 paint;
 in vec4 finishColor;
 uniform vec3 eye;
 uniform sampler2D grainMap;
+uniform sampler2D timberMap;
+uniform sampler2D ceramicMap;
+uniform sampler2D paintMap;
 uniform bool coastal;
 out vec4 finalColor;
 
@@ -14,6 +17,7 @@ out vec4 finalColor;
 #define URBAN
 #define TRAM_RECEIVER
 @LIGHTING@
+@MATERIALS@
 vec3 air(vec3 color) { return atmospheric(color,position,eye,coastal); }
 
 float rule(float x, float width, float pixel) {
@@ -25,20 +29,9 @@ float repeatLine(float x,float width) {
     return rule(fract(x+.5)-.5,width,pixel)*(1.0-smoothstep(.17,.6,pixel));
 }
 
-vec3 roofing(vec3 base, vec3 n, int kind) {
-    vec3 across=normalize(vec3(n.z,0,-n.x));
-    float u=dot(across,position);
-    if(kind==seam) {
-        float rib=u/.42;
-        return base*(1.0-.33*repeatLine(rib,.032)+.32*repeatLine(rib+.05,.018));
-    }
-    float x=u/.292, y=dot(position,cross(n,across))/.255;
-    float wave=sin(6.283*x);
-    float ridge=pow(.5+.5*wave,4.0);
-    float fade=1.0-smoothstep(.14,.55,fwidth(x));
-    float lip=repeatLine(y,.055);
-    float relief=(.27*ridge+.10*cos(6.283*x)-.06)*fade;
-    return base*(.96+relief-.31*lip+.13*repeatLine(y-.095,.035));
+// A sloped face uses the eave and uphill axes. A level cap falls back to X and -Z.
+vec3 acrossFace(vec3 n) {
+    return dot(n.xz,n.xz)>.0001 ? normalize(vec3(n.z,0,-n.x)) : vec3(1,0,0);
 }
 
 vec3 glazing(vec3 frame, vec3 n, vec3 v, int kind) {
@@ -120,6 +113,9 @@ void main() {
     int kind=int(finishColor.a*255.0+.5);
     vec3 n=normalize(normal), v=normalize(eye-position);
     vec3 base=finishColor.rgb;
+    vec3 bump=vec3(0);
+    float rough=kind==metal?.16:kind==lacquer?.36:.78;
+    float weatherable=(kind==roof || kind==plain || kind==masonry || kind==rendered)?1.:.32;
 
     if(kind==reflector) {
         vec3 ray=reflect(-v,n);
@@ -138,23 +134,31 @@ void main() {
     } else if(kind==soffit) {
         base*=.87-.22*repeatLine(position.x/.23,.04)-.16*repeatLine(position.z/.23,.04);
     } else if(kind>=wall && kind<=concrete) {
-        float y=position.y;
+        vec3 across=acrossFace(n);
+        vec3 along=cross(n,across);
+        vec2 panel=vec2(dot(position,across),dot(position,along));
         base*=.62+.38*smoothstep(0,.66,paint.y);
-        vec2 panel=vec2(dot(position.xz,vec2(n.z,-n.x)),y);
-        float fleck=texture(grainMap,panel/4.).r-.5;
-        float weathering=texture(grainMap,panel/64.).r-.5;
-        base*=1.+.085*fleck+.064*weathering;
         if(kind==timber || kind==siding) {
-            float line=y/(kind==timber ? .148 : .245);
-            base*=1.0-.25*repeatLine(line,.046)+.10*repeatLine(line-.083,.025);
+            float line=panel.y/(kind==timber ? .148 : .245);
+            base*=1.-.25*repeatLine(line,.046)+.10*repeatLine(line-.083,.025);
             if(kind==timber) {
-                float fibre=texture(grainMap,panel*vec2(.019,.37)).r-.5;
-                base*=vec3(1.08,.96,.85)*(.96+.085*sin(floor(line)*8.57)+.26*fibre);
+                float board=hashWeather(vec2(floor(line),floor(dot(position,n)+.5)))-.5;
+                vec2 uv=panel/vec2(2.6,1.18);
+                vec4 wood=textureGrad(timberMap,uv+vec2(board,0),dFdx(uv),dFdy(uv));
+                float fade=wood.a-.5;
+                base*=vec3(1.12,1.0,.88)*(1.+.29*board+.49*(wood.r-.49))+vec3(.11,.14,.15)*fade;
+                vec2 fibre=relief(wood)*vec2(.09,.21);
+                bump=across*fibre.x+along*fibre.y;
+                rough=.65+.35*fade;
+                weatherable=.53+.27*fade;
             }
-        }
-        if(kind==concrete) {
-            float joint=max(repeatLine(y/.91,.01),repeatLine(panel.x/1.82,.006));
-            base*=vec3(.92,.958,.99)*(1.+.15*fleck+.10*weathering-.18*joint);
+        } else if(kind==concrete) {
+            float joint=max(repeatLine(panel.y/.91,.01),repeatLine(panel.x/1.82,.006));
+            base*=vec3(.92,.958,.99)*(1.-.18*joint);
+        } else {
+            float fleck=texture(grainMap,panel/4.).r-.5;
+            float weathering=texture(grainMap,panel/64.).r-.5;
+            base*=1.+.085*fleck+.064*weathering;
         }
     } else if(kind==screen) {
         float slat=paint.x/.083;
@@ -176,11 +180,28 @@ void main() {
     } else if(kind==gable) {
         base*=.87;
     } else if(kind==tile || kind==seam) {
-        base=roofing(base,n,kind);
-        if(kind==tile) {
-            vec3 across=normalize(vec3(n.z,0,-n.x));
-            float u=dot(across,position)/.292;
-            n=normalize(n+across*.32*cos(6.283*u)*(1.-smoothstep(.15,.55,fwidth(u))));
+        vec3 across=acrossFace(n);
+        vec3 uphill=cross(n,across);
+        vec2 slope=vec2(dot(position,across),dot(position,uphill));
+        if(kind==seam) {
+            float rib=slope.x/.42;
+            base*=1.-.33*repeatLine(rib,.032)+.32*repeatLine(rib+.05,.018);
+        } else {
+            vec2 grid=slope/vec2(.292,.255);
+            float fade=1.-smoothstep(.14,.55,max(fwidth(grid.x),fwidth(grid.y)));
+            float wave=sin(6.283*grid.x);
+            float ridge=pow(.5+.5*wave,4.);
+            float lip=repeatLine(grid.y,.055);
+            float roll=cos(6.283*grid.x)*fade;
+            float firing=(hashWeather(floor(grid+vec2(.25,0)))-.5)*fade;
+            vec4 glaze=texture(ceramicMap,slope/1.7);
+            float tint=.31*firing+.21*(glaze.r-.5);
+            base*=vec3(1.+tint,1.+.84*tint,1.+.61*tint);
+            base*=.96+(.27*ridge-.06)*fade+.10*roll-.31*lip+.13*repeatLine(grid.y-.095,.035);
+            vec2 enamel=relief(glaze)*.055;
+            bump=across*(.32*roll+enamel.x)+uphill*enamel.y;
+            rough=.315+.15*(glaze.a-.5)+.12*firing;
+            weatherable=.89;
         }
     } else if(kind==metal) {
         base*=.76+.32*paint.y+.34*rule(paint.y-.87,.048,max(fwidth(paint.y),.0001));
@@ -195,7 +216,10 @@ void main() {
         if(paint.x>.23 && paint.x<.34 && paint.y>.12 && paint.y<.89)
             base=vec3(.44,.55,.57);
     } else if(kind==shutter) {
-        base*=.92-.34*repeatLine(position.y/.056,.074)+.13*repeatLine(position.y/.056+.18,.05);
+        float slat=position.y/.056;
+        float lip=repeatLine(slat+.18,.055);
+        base*=.92-.34*repeatLine(slat,.074)+.17*lip;
+        bump.y=.11*lip;
     } else if(kind==canvas) {
         base=mix(base,vec3(.95,.83,.62),repeatLine(paint.x*8.0,.19));
     } else if(kind==signboard || kind==diamond || kind==sunrise || kind==banner) {
@@ -226,9 +250,24 @@ void main() {
         base*=mix(fan,1.0,smoothstep(.381,.41,d));
         if(paint.x>.74 && paint.x<.94 && paint.y>.72 && paint.y<.84) base*=.44;
     }
-    float weatherable=(kind==tile || kind==seam || kind==roof || kind==plain || kind==concrete || kind==masonry || kind==blockwork || kind==rendered)?1.:.32;
-    float rough=kind==metal?.16:(kind==seam || kind==lacquer || kind==tile)?.36:.78;
-    vec3 color=litSurface(base,n,position,eye,rough,weatherable,weatherable);
+    if(kind==shutter || kind==siding || kind==condenser || kind==seam) {
+        vec3 across=acrossFace(n);
+        vec3 along=cross(n,across);
+        vec2 face=vec2(dot(position,across),dot(position,along));
+        vec4 coat=texture(paintMap,face/2.4);
+        float chalk=coat.a-.5;
+        float age=kind==shutter ? 1.-smoothstep(.02,.46,paint.y) : .24;
+        float wear=smoothstep(.04,.40,chalk)*age;
+        base*=1.+.21*(coat.r-.5)+.048*chalk-.13*age;
+        base=mix(base,vec3(.56,.51,.42),.34*wear);
+        rough=.33+.19*chalk+.18*wear;
+        weatherable=kind==seam ? .92 : .42;
+        vec2 peel=relief(coat)*.095;
+        bump+=across*peel.x+along*peel.y;
+    }
+    vec3 color=kind==concrete || kind==blockwork
+        ? concreteLight(base,n,position,eye,.54,1.)
+        : litSurface(base,n,position,eye,rough,weatherable,weatherable,bump);
     if(kind==signboard || kind==diamond || kind==sunrise)
         color+=linearRGB(base)*vec3(1.62,1.21,.86)*nightLight();
     if(kind==luminaire) color+=vec3(3.2,3.5,4.)*nightLight();

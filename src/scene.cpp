@@ -269,6 +269,16 @@ TerrainScene::TerrainScene(Scene scene) : material_(LoadMaterialDefault()), scen
         building_eye_ = GetShaderLocation(shader, "eye");
         building_coast_ = GetShaderLocation(shader, "coastal");
         building_light_.bind(shader);
+        if (!load_tile(architecture_, MATERIAL_MAP_DIFFUSE, "ceramicMap", "ceramic.png") ||
+            !load_tile(architecture_, MATERIAL_MAP_SPECULAR, "timberMap", "timber.png") ||
+            !load_tile(architecture_, MATERIAL_MAP_HEIGHT, "paintMap", "paint.png")) return;
+        const int concrete = GetShaderLocation(shader, "concreteMap");
+        if (concrete < 0) {
+            TraceLog(LOG_ERROR, "Missing material sampler concreteMap");
+            return;
+        }
+        shader.locs[SHADER_LOC_MAP_BRDF] = concrete;
+        architecture_.maps[MATERIAL_MAP_BRDF].texture = material_.maps[MATERIAL_MAP_BRDF].texture;
         architecture_.maps[MATERIAL_MAP_NORMAL].texture = detail;
         auto& lights = material_.maps[MATERIAL_MAP_OCCLUSION].texture;
         constexpr int width = light_side * light_slots * 2;
@@ -341,6 +351,7 @@ TerrainScene::~TerrainScene() {
     if (foliage_.maps) UnloadMaterial(foliage_);
     if (wire_.maps) UnloadMaterial(wire_);
     if (architecture_.maps) {
+        architecture_.maps[MATERIAL_MAP_BRDF].texture = {};
         architecture_.maps[MATERIAL_MAP_OCCLUSION].texture = {};
         architecture_.maps[MATERIAL_MAP_NORMAL].texture = {};
         UnloadMaterial(architecture_);
