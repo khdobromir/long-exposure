@@ -16,13 +16,13 @@
         "y": 0
       },
       "parameters": {
-        "noise": 3,
-        "scale_x": 155,
-        "scale_y": 155,
-        "iterations": 2,
-        "persistence": 0.34,
+        "noise": 1,
+        "scale_x": 112,
+        "scale_y": 112,
+        "iterations": 3,
+        "persistence": 0.67,
         "lacunarity": 2,
-        "folds": 0,
+        "folds": 1,
         "offset": 0
       },
       "seed_int": 1263751945,
@@ -37,10 +37,10 @@
       },
       "parameters": {
         "noise": 0,
-        "scale_x": 227,
-        "scale_y": 227,
+        "scale_x": 390,
+        "scale_y": 390,
         "iterations": 2,
-        "persistence": 0.64,
+        "persistence": 0.55,
         "lacunarity": 2,
         "folds": 0,
         "offset": 0
@@ -57,10 +57,10 @@
       },
       "parameters": {
         "noise": 1,
-        "scale_x": 12,
-        "scale_y": 17,
+        "scale_x": 11,
+        "scale_y": 15,
         "iterations": 5,
-        "persistence": 0.65,
+        "persistence": 0.69,
         "lacunarity": 2,
         "folds": 0,
         "offset": 0
@@ -76,7 +76,7 @@
         "y": 0
       },
       "parameters": {
-        "amount": 0.56,
+        "amount": 0.29,
         "blend_type": 0
       }
     },
@@ -100,7 +100,7 @@
         "y": 0
       },
       "parameters": {
-        "amount": 0.32,
+        "amount": 0.23,
         "blend_type": 0
       }
     },

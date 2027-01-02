@@ -7,6 +7,7 @@ in float deck;
 in vec3 normal;
 uniform vec3 eye;
 uniform sampler2D grainMap;
+uniform sampler2D asphaltMap;
 uniform vec2 elevations;
 uniform int mode;
 uniform bool contours;
@@ -23,6 +24,7 @@ uniform vec2 crossings;
 #define URBAN
 #define TRAM_RECEIVER
 @LIGHTING@
+@MATERIALS@
 vec3 air(vec3 color) { return atmospheric(color,position,eye,coastal); }
 
 float stripe(float distanceToLine, float halfWidth, float pixel) {
@@ -83,7 +85,8 @@ vec3 streets(vec3 ground, float sun, vec3 n) {
     float blur = clamp(fwidth(edge), 0.001, 1.0);
     float shoulder = 1.0 - smoothstep(-0.5 * blur, 0.5 * blur, edge);
     float joint = stripe(mod(position.x, 2.0) - 1.0, 0.01, fwidth(position.x));
-    vec3 paving = slab - vec3(tram ? joint * 0.12 : 0.0);
+    float slabTone=hashWeather(vec2(floor(.5*position.x+.5),sign(position.z+172.)))-.5;
+    vec3 paving = tram ? slab*(1.+.11*slabTone-.21*joint) : slab;
     // A vehicle mouth cuts through the verge and interrupts both edge treatments.
     float mouth = smoothstep(-streetAA, streetAA, street - 0.12);
     float lip = smoothstep(0.04, 0.15, street);
@@ -100,8 +103,8 @@ vec3 streets(vec3 ground, float sun, vec3 n) {
     concrete *= 1.0 - away * (grate * (0.32 + 0.46 * bars) + .21 * jointWalk);
     local = mix(local, concrete, foot);
     float vergeAA = clamp(0.55 * fwidth(primary), 0.001, 0.5);
-    vec3 verge = mix(local, mix(asphalt, paving, 0.84), smoothstep(-vergeAA, vergeAA, primary));
-    vec3 surface = mix(asphalt, mix(verge, local, mouth), shoulder);
+    float verge = smoothstep(-vergeAA,vergeAA,primary)*(1.-mouth);
+    vec3 surface = mix(asphalt,mix(local,mix(asphalt,paving,.84),verge),shoulder);
     surface = mix(surface, drain, stripe(edge + 0.06, 0.045, blur) * (1.0 - mouth));
     surface = mix(surface, ivory, stripe(edge - 0.18, 0.055 - 0.016 * residential, blur)
                                    * (1.0 - 0.3 * residential) * (1.0 - mouth));
@@ -119,15 +122,24 @@ vec3 streets(vec3 ground, float sun, vec3 n) {
         steel=stripe(rail,.039,pixel);
         surface=mix(surface,vec3(.69,.73,.77),steel);
     }
-    float grit=texture(grainMap,position.xz/4.).r-.5;
-    float patchTone=texture(grainMap,position.xz/67.).r-.5;
-    float paintMask=smoothstep(.72,.86,surface.r);
+    // The local street can cut through a main road shoulder. Keep its asphalt through the mouth.
+    float apron=shoulder*mix(max(foot,1.-lip),1.,verge);
+    vec4 stone=texture(asphaltMap,position.xz/3.2);
+    vec4 slabDetail=texture(concreteMap,position.xz/2.2);
+    vec4 detail=mix(stone,slabDetail,apron);
+    float patchTone=texture(asphaltMap,position.xz/31.).a-.5;
     float curb=1.-smoothstep(.10,.64,abs(edge));
-    float aggregate=(.31*grit+.074*patchTone-.12*curb)*(1.-steel)*(1.-.72*paintMask);
-    surface*=1.+aggregate;
-    float rough=mix(.75+.14*patchTone-.18*paintMask,.19,steel);
-    float porous=mix(1.,.61,shoulder*(1.-mouth)+foot*mouth);
-    vec3 lit = mode==0 ? litSurface(surface,n,position,eye,rough,porous,.80)
+    float pathWear=(1.-smoothstep(.12,.49,abs(edge-1.08)))*(1.-apron);
+    float paintMask=smoothstep(.72,.86,surface.r);
+    float visible=(1.-steel)*(1.-.8*paintMask);
+    float grain=detail.r-.44;
+    float binder=detail.a-.5;
+    float repair=smoothstep(.19,.26,patchTone+.16*binder)*(1.-apron);
+    surface*=1.+visible*(.45*grain+.084*binder+.084*patchTone-.12*curb-.094*repair-.085*pathWear);
+    float rough=mix(.76+.06*apron+.28*binder-.18*paintMask-.11*pathWear-.09*repair,.19,steel);
+    float retention=1.-.34*apron-.34*binder-.51*patchTone+.08*pathWear;
+    vec2 bump=relief(detail)*visible*.13;
+    vec3 lit = mode==0 ? litSurface(surface,n,position,eye,rough,mix(retention,.84,steel),.80,vec3(bump.x,0,bump.y))
         : linearRGB(surface * (vec3(0.57, 0.62, 0.69) + sun * vec3(0.68, 0.59, 0.48)));
     return mix(ground, air(lit), cover);
 }
@@ -193,9 +205,8 @@ vec3 development(vec3 n) {
             surface *= 1.0-slot*(.67-.29*stripe(fract((p.x+p.y)*13)-.5,.13,fwidth((p.x+p.y)*13)));
         }
     }
-    vec2 face=wall ? vec2(dot(position.xz,vec2(n.z,-n.x)),position.y) : position.xz;
-    surface*=.93+.14*texture(grainMap,face/5.).r;
-    vec3 lit = litSurface(surface,n,position,eye,.84,.66,.88);
+    vec3 lit = proxy ? litSurface(surface,n,position,eye,.84,.66,.88)
+                     : concreteLight(surface,n,position,eye,wall ? .48 : .71,.88);
     if (roadMode == 42 && parcelMode == 0 && mode == 0 && n.y > 0.9)
         lit *= texture(texture0, position.xz / vec2(textureSize(texture0, 0)) + 0.5).a;
     if (roadMode == 42 && planted && mode == 0 && parcelMode == 0 && n.y > .9)
@@ -318,8 +329,7 @@ void main() {
         float lip = smoothstep(.86-pixel,.94+pixel,deck) * (1.0-smoothstep(.22,.75,pixel));
         vec3 riser = mix(vec3(.32,.33,.34),vec3(.46,.46,.44),deck) + vec3(.19,.18,.15)*lip;
         vec3 stone = n.y > 0.5 ? mix(vec3(0.44,0.45,0.44), vec3(0.72,0.70,0.64), seam) : riser;
-        stone*=.91+.18*texture(grainMap,(position.xz+position.y*vec2(.65,.94))/4.).r;
-        vec3 lit = litSurface(stone,n,position,eye,.79,.72,.82);
+        vec3 lit = concreteLight(stone,n,position,eye,n.y>.5 ? .72 : .42,.82);
         vec3 color = air(lit);
         if (roadMode == 21 || roadMode == 22 || roadMode == 31) color = vec3(0.79,0.60,1.0);
         if (roadMode == 26) color = vec3(0.96,0.16,0.23);
@@ -353,8 +363,8 @@ void main() {
         float pixel = max(0.018, fwidth(path));
         float pathCover=smoothstep(0.44-pixel,0.44+pixel,path);
         if(pathCover>.0001) {
-            vec3 paving=vec3(.57,.56,.52)*(.87+.26*texture(grainMap,position.xz/4.).r);
-            color=mix(color,air(litSurface(paving,n,position,eye,.79,.8,.76)),pathCover);
+            vec3 paving=vec3(.57,.56,.52);
+            color=mix(color,air(concreteLight(paving,n,position,eye,.8,.76)),pathCover);
         }
     }
     if (mode == 4) {

@@ -11,6 +11,7 @@
 #include <raymath.h>
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <utility>
 #include <filesystem>
@@ -67,6 +68,39 @@ void index_lights(std::vector<LightCell>& cells, const std::vector<buildings::Ba
             }
         }
     }
+}
+
+bool load_tile(Material& material, int slot, const char* sampler, const char* file, int side = 512) {
+    LE_ZONE("Load surface tile");
+    const auto path = (std::filesystem::path(GetApplicationDirectory()) / "assets" / "materials" / file).string();
+    const int location = GetShaderLocation(material.shader, sampler);
+    if (location < 0) {
+        TraceLog(LOG_ERROR, "Missing material sampler %s", sampler);
+        return false;
+    }
+    Image image = LoadImage(path.c_str());
+    if (!IsImageValid(image) || image.width != side || image.height != side ||
+        image.format != PIXELFORMAT_UNCOMPRESSED_R8G8B8A8) {
+        TraceLog(LOG_ERROR, "Expected %dx%d RGBA8 surface tile at %s", side, side, path.c_str());
+        UnloadImage(image);
+        return false;
+    }
+    LE_ZONE("Upload surface tile");
+    auto& tile = material.maps[slot].texture;
+    tile = LoadTextureFromImage(image);
+    UnloadImage(image);
+    if (IsTextureValid(tile)) GenTextureMipmaps(&tile);
+    if (!IsTextureValid(tile) || tile.mipmaps != std::bit_width(static_cast<unsigned>(side))) {
+        TraceLog(LOG_ERROR, "Failed to upload surface tile and mipmaps for %s", file);
+        return false;
+    }
+    SetTextureFilter(tile, TEXTURE_FILTER_TRILINEAR);
+    SetTextureWrap(tile, TEXTURE_WRAP_REPEAT);
+    material.shader.locs[SHADER_LOC_MAP_DIFFUSE + slot] = location;
+#ifdef LE_GL_MARKERS
+    markers::texture(tile.id, file);
+#endif
+    return true;
 }
 
 Shader load_shader(const char* fragment_name, const char* vertex_name = "reference.vert") {
@@ -185,7 +219,10 @@ TerrainScene::TerrainScene(Scene scene) : material_(LoadMaterialDefault()), scen
     crossings_ = GetShaderLocation(material_.shader, "crossings");
     planted_ = GetShaderLocation(material_.shader, "planted");
     terrain_light_.bind(material_.shader);
-    // One repeatable, mip-filtered grain tile shared by pavement, grass and facades.
+    // Slots 0–5 carry district data and 7–9 are cubemaps in DrawMesh.
+    if (scene_ != Scene::terrain &&
+        (!load_tile(material_, MATERIAL_MAP_HEIGHT, "asphaltMap", "asphalt.png", 1024) ||
+         !load_tile(material_, MATERIAL_MAP_BRDF, "concreteMap", "concrete.png"))) return;
     std::array<unsigned char, 256 * 256> grain{};
     std::minstd_rand random(817);
     for (auto& sample : grain) sample = static_cast<unsigned char>(random() >> 16);
@@ -1062,8 +1099,11 @@ void TerrainScene::draw(const View& view, TerrainDisplay display, const Lighting
     if (network_ && !comparing_) {
         const int road = static_cast<int>(display.road);
         SetShaderValue(material_.shader, road_mode_, &road, SHADER_UNIFORM_INT);
-        for (const auto& part : streets_)
-            DrawMesh(part.mesh, material_, MatrixIdentity());
+        {
+            LE_GPU_ZONE("Streets");
+            for (const auto& part : streets_)
+                DrawMesh(part.mesh, material_, MatrixIdentity());
+        }
         if (!steps_.empty() && !earthwork) {
             const int stairs = 20 + road;
             SetShaderValue(material_.shader, road_mode_, &stairs, SHADER_UNIFORM_INT);

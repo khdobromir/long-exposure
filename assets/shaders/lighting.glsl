@@ -207,16 +207,19 @@ vec3 streetLight(vec3 p,vec3 n,vec3 diffuse,vec3 eye,float wet,float rough) {
 }
 #endif
 
-vec3 litSurface(vec3 base,vec3 n,vec3 p,vec3 eye,float roughness,float wetResponse,float snowResponse) {
+vec3 litSurface(vec3 base,vec3 normal,vec3 p,vec3 eye,float roughness,float wetResponse,float snowResponse,vec3 bump) {
     vec4 weather=localClimate(p.xz);
-    float wet=weather.z*wetResponse;
+    float wet=clamp(weather.z*wetResponse,0.,1.);
 #ifdef URBAN
-    if(wet>.015 && n.y>.62) {
+    if(wet>0. && normal.y>.62) {
         float puddle=texture(grainMap,p.xz/27.).r;
         wet=clamp(wet*(.88+.24*puddle),0.,1.);
     }
 #endif
-    float snow=weather.w*snowResponse*smoothstep(.48,.92,n.y);
+    float snow=weather.w*snowResponse*smoothstep(.48,.92,normal.y);
+    // Keep fine aggregate in the diffuse light, but let the film bridge the pores.
+    float film=smoothstep(.02,.56,wet)*smoothstep(.65,.97,normal.y);
+    vec3 n=normalize(normal+bump*(1.-.94*film)*(1.-snow));
     // Wet surfaces darken and gain selective, glossy reflections rather than
     // reflecting the entire world as mirrored objects.
     vec3 diffuse=linearRGB(base)*mix(1.,.48,wet);
@@ -224,7 +227,7 @@ vec3 litSurface(vec3 base,vec3 n,vec3 p,vec3 eye,float roughness,float wetRespon
     float ns=max(dot(n,sunDirection),0.);
     vec3 incident=vec3(0);
     if(ns>0.) {
-        float visibility=solarVisibility(p,n);
+        float visibility=solarVisibility(p,normal);
 #ifdef TRAM_RECEIVER
         if(shadowsEnabled && sunDirection.y>.055)
             visibility=min(visibility,tramVisibility(p));
@@ -240,7 +243,7 @@ vec3 litSurface(vec3 base,vec3 n,vec3 p,vec3 eye,float roughness,float wetRespon
     if(night>0. && (shopfronts || tramCount>0) && distance(eye,p)<110.)
         result+=streetLight(p,n,diffuse,eye,wet*(1.-snow),roughness)*night*(1.-smoothstep(76.,110.,distance(eye,p)));
 #endif
-    if(wet>.015 || roughness<.40) {
+    if(wet>0. || roughness<.41) {
         vec3 v=normalize(eye-p);
         vec3 h=normalize(v+sunDirection);
         float rough=mix(roughness,max(.13,roughness*.29),wet);
@@ -249,10 +252,15 @@ vec3 litSurface(vec3 base,vec3 n,vec3 p,vec3 eye,float roughness,float wetRespon
         float fres=.04+(.105+.12*wet)*pow(1.-max(dot(n,v),0.),4.);
         vec3 reflected=linearRGB(skyColor(reflect(-v,n)));
         float polish=1.-smoothstep(.14,.41,roughness);
-        result+=reflected*fres*(.07+.69*wet+.74*polish)*(1.-snow);
-        result+=incident*gloss*(1.-snow)*(.025+.15*wet+.37*polish);
+        float sheen=max(smoothstep(0.,.08,wet),polish);
+        result+=reflected*fres*(.07*sheen+.69*wet+.74*polish)*(1.-snow);
+        result+=incident*gloss*(1.-snow)*(.025*sheen+.15*wet+.37*polish);
     }
     return result;
+}
+
+vec3 litSurface(vec3 base,vec3 n,vec3 p,vec3 eye,float roughness,float wetResponse,float snowResponse) {
+    return litSurface(base,n,p,eye,roughness,wetResponse,snowResponse,vec3(0));
 }
 
 float hashWeather(vec2 p) {

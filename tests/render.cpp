@@ -58,9 +58,9 @@ bool check_roads() {
     if (!scene.rebuild(42) || !scene.streets() || scene.streets()->unresolved() != 0 ||
         scene.triangles() != 320000 || scene.road_triangles() < 15000 || scene.sections() != 8)
         return false;
-    const auto sample = [&](RoadMode mode) {
+    const auto sample = [&](RoadMode mode, Lighting light = {}, float z = -172) {
         BeginDrawing();
-        scene.draw({{40, 24, -172}, 0, -89.9f, 60}, {.road = mode});
+        scene.draw({{40, 24, z}, 0, -89.9f, 60}, {.road = mode}, light);
         Image frame = LoadImageFromScreen();
         EndDrawing();
         if (!IsImageValid(frame)) return Color{};
@@ -68,6 +68,13 @@ bool check_roads() {
         UnloadImage(frame);
         return center;
     };
+    // Isolate absorption on the traffic lane, away from the track bed and paint.
+    const auto asphalt = [&](float wet) {
+        return sample(RoadMode::final, {.sunlight = {}, .ambient = {1,1,1}, .sky_zenith = {},
+                                       .sky_horizon = {}, .wetness = wet}, -167.5f).r;
+    };
+    const auto dry = asphalt(0), damp = asphalt(.4f), wet = asphalt(1);
+    if (!(dry > damp && damp > wet && wet > 0) || asphalt(0) != dry) return false;
     const auto tram = sample(RoadMode::final);
     const auto classes = sample(RoadMode::classes);
     const auto grade = sample(RoadMode::grade);
