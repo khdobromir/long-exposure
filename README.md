@@ -78,6 +78,8 @@ optional initial conditions; none alters world geometry or moves the observer. `
 uses a constant scene lighting preset without the climate simulation and cannot be combined
 with those clock options. F3 displays conditions at the observer, not a city-wide forecast.
 
+Look across the tracks as rain clears. Patches of worn asphalt catch the tram lights at different angles. Close to the shops, look for horizontal wood grain, faded shutters and the changing sheen of glazed tiles. The [surface maps](docs/MATERIALS.md) ship with the game.
+
 See [Climate](docs/CLIMATE.md) and [Lighting](docs/LIGHTING.md) for the solar coordinate convention,
 weather rules, render model and limits. No historical weather data are downloaded.
 
@@ -135,7 +137,7 @@ cmake --install build/release --prefix build/package/long-exposure
 ./build/package/long-exposure/long-exposure
 ```
 
-The packaged tree contains generated shaders, original audio, documentation and dependency notices.
+The packaged tree contains generated shaders, surface maps, original audio, documentation and dependency notices.
 It still requires compatible OS/graphics/audio system libraries. A missing audio device is nonfatal.
 
 ## Controls

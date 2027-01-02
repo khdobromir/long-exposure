@@ -24,7 +24,7 @@ Press **Z** or start with `--no-shadows` to disable rendering/update of the dire
 
 - Existing terrain, stairs, rail tracks, gutters, roads, yard surfaces and roofs keep their authored surface patterns and meshes. Wet weather darkens porous and hard surfaces by material-specific amounts and increases a grazing sky sheen and specular highlights. Snow cover brightens sufficiently upward-facing surfaces only; neither state changes movement/contact or physically simulates accumulated drifts.
 - The plant mesh colour alpha is a material tag rather than transparency (`vegetation::Finish`). Pine, spire and rounded broadleaf crowns are evergreen, deciduous crowns selectively turn amber/copper, low ordinary foliage responds more mildly, and the flowering leaf mask follows the seasonal bloom scalar. A deterministic minority of regional woodland crowns is deciduous. Alpha cutout is shared by the visible material, shadow material and offline visibility survey; no branches, trunk contact, mesh vertex count or view-clearance rules change. There is no leaf-drop simulation.
-- Window glazing samples an approximate reflected sky and a broken silhouette, with a stable location-based occupation pattern. During dark hours, some panes and storefront signs gain warm emissive-looking colour. Recessed shop panes suggest shelves and goods through view-dependent offsets. A repeatable mipmapped grain tile varies plaster, timber, turf and road aggregate at different scales. Steel rails are smoother than asphalt. The cool night ambient keeps paths visible. Nearby mirrors also use approximate sky reflections.
+- Window glazing samples an approximate reflected sky and a broken silhouette, with a stable location-based occupation pattern. During dark hours, some panes and storefront signs gain warm emissive-looking colour. Recessed shop panes suggest shelves and goods through view-dependent offsets. A repeatable mipmapped grain tile varies plaster, turf and the wet film. [Packed tiles](MATERIALS.md) supply pigment, relief and roughness for asphalt, concrete, glazed roofs, timber and coated metal. Steel rails are smoother than asphalt. The cool night ambient keeps paths visible. Nearby mirrors also use approximate sky reflections.
 - Channel water keeps the bounded analytic wave motion and derivative suppression of unresolved ripples. Wind controls wave slopes, Fresnel steers the visible environment reflection, and a narrow solar glitter term follows the sun. Near-shore colour and distant atmospheric absorption remain. There are no building reflections, screen-space reflections (SSR), physical surface refraction, wakes from every moving actor or wave simulation.
 - The sky employs a continuous bounded angular projection of a gently drifting, warped procedural cloud field, with smooth distant horizon haze and softer overcast colour. It is not a volumetric cloud renderer, satellite weather texture, astronomical star/moon ephemeris or ray-marched scattering model. Its sun disk and sky hues follow the same solar input as other materials. Clouds move with real weather time, independently of accelerated civil time.
 
@@ -36,19 +36,19 @@ Each tram supplies two world-space lenses from its mesh dimensions, yaw, rail he
 
 ## Validation and cost
 
-The [graphics fixture](GRAPHICS_DIAGNOSTICS.md) measures the tram approach in daylight and the tram viewpoint after dark. These Release results use seed 42, a 1920×1080 drawable, Ryzen 5 7430U and Radeon Vega 7 on AC power with the CPU energy preference set to `power`, Mesa 26.3.3, Sway and XWayland. Values are milliseconds. CPU submission is wall time up to presentation. GPU times come from delayed queries. Photography excludes the first and closing frames.
+The [graphics fixture](GRAPHICS_DIAGNOSTICS.md) measures the tram approach in daylight and the tram viewpoint after dark. These Release results use seed 42, a 1920×1080 drawable, integrated Radeon graphics, Mesa 26.3.3, Sway and XWayland. Values are milliseconds. CPU submission is wall time up to presentation. GPU times come from delayed queries. Photography excludes the first and closing frames.
 
 | Case | Simulation Hz | Submission P50 | GPU P50 | GPU P95 |
 | --- | ---: | ---: | ---: | ---: |
-| Day | 60 | 0.32 | 8.36 | 9.05 |
-| Wet | 60 | 0.33 | 15.39 | 15.74 |
-| Rain | 60 | 1.27 | 15.42 | 15.76 |
-| Wet 2 s | 60 | 0.46 | 18.95 | 20.33 |
-| Wet 2 s | 30 | 0.78 | 20.72 | 24.00 |
-| Wet 8 s | 60 | 0.46 | 17.26 | 20.22 |
-| Wet 8 s | 30 | 0.54 | 17.90 | 23.38 |
+| Day | 60 | 0.31 | 8.63 | 9.17 |
+| Wet | 60 | 0.37 | 15.90 | 16.24 |
+| Rain | 60 | 1.36 | 15.92 | 16.26 |
+| Wet 2 s | 60 | 0.49 | 19.50 | 20.94 |
+| Wet 2 s | 30 | 0.81 | 20.96 | 24.07 |
+| Wet 8 s | 60 | 0.46 | 17.82 | 20.70 |
+| Wet 8 s | 30 | 0.59 | 18.48 | 24.36 |
 
-Removing just the tram shadow receiver in a matched daylight control measured 8.31 ms GPU P95. The difference of about 0.73 ms includes run-to-run variation. Long exposures with visible moving cars exceed the 16.67 ms target. The lower simulation rate fits more vehicle poses into each frame. In play the camera uses the actual bounded step.
+Wet streets leave little time for presentation. Median wall intervals reached 17.22 ms after rain and 17.39 ms during rain. Long exposures with moving cars exceed 16.67 ms of GPU work. The lower simulation rate fits more vehicle poses into each frame. In play the camera uses the actual bounded step.
 
 ### Earlier shadow measurements
 
